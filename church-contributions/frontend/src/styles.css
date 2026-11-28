@@ -1068,3 +1068,21 @@ a.btn-link {
   margin: 8px 0 0;
   font-weight: 700;
 }
+
+
+/* One person's payments, shown under their name on the dashboard */
+.mini-payments {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.mini-payments li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px dashed var(--rule);
+  font-size: 0.95rem;
+}

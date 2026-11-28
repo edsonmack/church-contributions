@@ -124,7 +124,7 @@ export default function Shell({ user, organisation, onSignOut }) {
             <RecentPayments refreshKey={refreshKey} onVoid={setVoiding} />
           </>
         )}
-        {page === 'dashboard' && <Dashboard notify={notify} onRecord={recordFor} />}
+        {page === 'dashboard' && <Dashboard notify={notify} onRecord={recordFor} onVoid={setVoiding} refreshKey={refreshKey} />}
         {page === 'reports' && <Reports notify={notify} />}
         {page === 'members' && <Members notify={notify} />}
         {page === 'team' && user.role === 'OWNER' && <Team me={user} notify={notify} />}

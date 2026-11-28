@@ -124,6 +124,9 @@ export const api = {
     download(`/reports/export?${period.year ? `year=${period.year}` : `month=${period.month}`}&basis=${basis}`),
   recentPayments: (limit = 10) => request('GET', `/payments?limit=${limit}&includeVoided=true`),
   createPayment: (body) => request('POST', '/payments', body),
+  // One person's payments (not voided) for one contribution, newest entry first.
+  memberPayments: (memberId, contributionTypeId) =>
+    request('GET', `/payments?memberId=${encodeURIComponent(memberId)}&contributionTypeId=${encodeURIComponent(contributionTypeId)}&limit=200`),
   voidPayment: (id, reason) => request('POST', `/payments/${encodeURIComponent(id)}/void`, { reason }),
 
   users: () => request('GET', '/users'),

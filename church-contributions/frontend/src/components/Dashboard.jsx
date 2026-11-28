@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { copyText } from '../clipboard.js';
-import { formatTZS, lastDayOfMonth, monthLabel, shiftMonth, todayTZ } from '../format.js';
+import { formatDay, formatTZS, lastDayOfMonth, monthLabel, shiftMonth, todayTZ } from '../format.js';
 import { pickDefaultType, saveLastType } from '../prefs.js';
 
 const GROUPS = [
@@ -33,13 +33,66 @@ function reminderText(report) {
   return lines.join('\n');
 }
 
-export default function Dashboard({ notify, onRecord }) {
+// The payments that make up one person's total for the month shown on the dashboard.
+function PaymentsOf({ member, typeId, month, tied, refreshKey, onVoid }) {
+  const [state, setState] = useState({ status: 'loading', list: [], error: '' });
+
+  useEffect(() => {
+    let cancelled = false;
+    setState((s) => ({ ...s, status: 'loading', error: '' }));
+    api
+      .memberPayments(member.memberId, typeId)
+      .then(({ payments }) => {
+        if (cancelled) return;
+        // The same rule the totals use: a contribution tied to a month takes everything; otherwise a payment
+        // counts in the month it is marked for, or in the month it was received when none is marked.
+        const list = payments.filter((p) =>
+          tied ? true : p.forMonth ? p.forMonth === month : p.paymentDate.slice(0, 7) === month
+        );
+        setState({ status: 'ready', list, error: '' });
+      })
+      .catch((err) => {
+        if (!cancelled) setState({ status: 'error', list: [], error: err.message });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [member.memberId, typeId, month, tied, refreshKey]);
+
+  if (state.status === 'loading' && state.list.length === 0) return <p className="hint">Loading payments…</p>;
+  if (state.status === 'error') return <p className="error">{state.error}</p>;
+  if (state.list.length === 0) return <p className="hint">No payments to show.</p>;
+
+  return (
+    <ul className="mini-payments" aria-label={`Payments from ${member.name}`}>
+      {state.list.map((p) => (
+        <li key={p.id}>
+          <span>
+            {formatTZS(p.amount)}, {p.method === 'CASH' ? 'cash' : `mobile money ${p.mobileRef}`}, received{' '}
+            {formatDay(p.paymentDate)}
+          </span>
+          <button
+            type="button"
+            className="btn btn-link"
+            onClick={() => onVoid(p)}
+            aria-label={`Void ${formatTZS(p.amount)} from ${member.name}`}
+          >
+            Void
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0 }) {
   const thisMonth = todayTZ().slice(0, 7);
   const [types, setTypes] = useState({ status: 'loading', list: [], error: '' });
   const [typeId, setTypeId] = useState('');
   const [month, setMonth] = useState(thisMonth);
   const [report, setReport] = useState({ status: 'idle', data: null, error: '' });
   const [reloadKey, setReloadKey] = useState(0);
+  const [openMember, setOpenMember] = useState(null); // whose payments are showing
 
   // Only types with a usual amount can be compared against what people paid.
   useEffect(() => {
@@ -75,10 +128,11 @@ export default function Dashboard({ notify, onRecord }) {
     return () => {
       cancelled = true;
     };
-  }, [typeId, month, reloadKey]);
+  }, [typeId, month, reloadKey, refreshKey]);
 
   function changeType(id) {
     setTypeId(id);
+    setOpenMember(null);
     saveLastType(id);
   }
 
@@ -252,12 +306,33 @@ export default function Dashboard({ notify, onRecord }) {
                         <div className="row-name">{m.name}</div>
                         <div className="row-line">{detail(m)}</div>
                         {m.phone && <div className="row-line">{m.phone}</div>}
+                        {openMember === m.memberId && m.paid > 0 && (
+                          <PaymentsOf
+                            member={m}
+                            typeId={typeId}
+                            month={shownMonth}
+                            tied={Boolean(tied)}
+                            refreshKey={refreshKey}
+                            onVoid={onVoid}
+                          />
+                        )}
                       </div>
                       <div className="row-actions">
                         {m.status !== 'PAID' && m.phone && (
                           <a className="btn btn-link" href={`tel:${m.phone}`} aria-label={`Call ${m.name}`}>
                             Call
                           </a>
+                        )}
+                        {m.paid > 0 && (
+                          <button
+                            type="button"
+                            className="btn btn-link"
+                            aria-expanded={openMember === m.memberId}
+                            onClick={() => setOpenMember(openMember === m.memberId ? null : m.memberId)}
+                            aria-label={`${openMember === m.memberId ? 'Hide' : 'Show'} payments from ${m.name}`}
+                          >
+                            {openMember === m.memberId ? 'Hide' : 'Payments'}
+                          </button>
                         )}
                         {m.owing > 0 && (
                           <button
