@@ -2,7 +2,7 @@ const express = require('express');
 const prisma = require('../db');
 const config = require('../config');
 const { requireAuth, requireRole } = require('../middleware/auth');
-const { clean, parseAmount, todayInZone, parseDateOnly } = require('../validate');
+const { clean, parseAmount, parseMonth, todayInZone, parseDateOnly } = require('../validate');
 const { logAudit } = require('../audit');
 
 const router = express.Router();
@@ -18,6 +18,7 @@ const PAYMENT_SELECT = {
   paymentDate: true,
   method: true,
   mobileRef: true,
+  forMonth: true,
   notes: true,
   createdAt: true,
   voidedAt: true,
@@ -78,6 +79,36 @@ router.post('/', async (req, res, next) => {
       else explicitAmount = parsed.value;
     }
 
+    // Which months the money is for. Either one optional forMonth, or months: [{ month, amount }]
+    // to pay several months at once (one payment is saved for each month).
+    const several = body.months !== undefined && body.months !== null;
+    const lines = []; // { forMonth: 'YYYY-MM' | null, amount: number | null }
+    if (several) {
+      if (!Array.isArray(body.months) || body.months.length < 1 || body.months.length > 12) {
+        errors.push('months must be a list of 1 to 12 months');
+      } else {
+        const seen = new Set();
+        body.months.forEach((entry, i) => {
+          const item = entry && typeof entry === 'object' ? entry : { month: entry };
+          const m = parseMonth(item.month);
+          if (!m.ok || !m.value) return errors.push(`Month ${i + 1} must be written YYYY-MM, for example 2026-12`);
+          if (seen.has(m.value)) return errors.push(`The month ${m.value} is listed twice`);
+          seen.add(m.value);
+          let amount = null;
+          if (item.amount !== undefined && item.amount !== null && item.amount !== '') {
+            const parsed = parseAmount(item.amount);
+            if (!parsed.ok) return errors.push(`Amount for ${m.value} must be a whole number of shillings, 1 or more`);
+            amount = parsed.value;
+          }
+          lines.push({ forMonth: m.value, amount });
+        });
+      }
+    } else {
+      const m = parseMonth(body.forMonth);
+      if (!m.ok) errors.push('forMonth must be written YYYY-MM, for example 2026-12');
+      else lines.push({ forMonth: m.value, amount: null });
+    }
+
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
 
     // Member and type must belong to this organisation and still be active.
@@ -91,9 +122,22 @@ router.post('/', async (req, res, next) => {
     if (!type) return res.status(400).json({ error: 'Contribution type not found' });
     if (!type.active) return res.status(400).json({ error: 'This contribution type is deactivated' });
 
-    const amount = amountGiven ? explicitAmount : type.defaultAmount;
-    if (!amount) {
-      return res.status(400).json({ error: 'Amount is required: this contribution type has no default amount' });
+    if (type.startMonth && lines.some((l) => l.forMonth)) {
+      return res.status(400).json({
+        error: `${type.name} is already tied to a month, so you cannot choose other months for it. Use the contribution for each month instead.`,
+      });
+    }
+
+    // Each line's amount: its own, else the amount typed, else the usual amount.
+    for (const line of lines) {
+      line.amount = line.amount || (amountGiven ? explicitAmount : type.defaultAmount);
+      if (!line.amount) {
+        return res.status(400).json({
+          error: several && line.forMonth
+            ? `Enter the amount for ${line.forMonth}: this contribution type has no usual amount`
+            : 'Amount is required: this contribution type has no default amount',
+        });
+      }
     }
 
     // The same mobile money reference should never be entered twice (unless the first was voided).
@@ -111,33 +155,42 @@ router.post('/', async (req, res, next) => {
       }
     }
 
-    const payment = await prisma.$transaction(async (tx) => {
-      const created = await tx.payment.create({
-        data: {
-          organisationId: orgId,
-          memberId: member.id,
-          contributionTypeId: type.id,
-          amount,
-          paymentDate: parseDateOnly(dateString),
+    // All the months are saved together, or none of them.
+    const saved = await prisma.$transaction(async (tx) => {
+      const out = [];
+      for (const line of lines) {
+        const created = await tx.payment.create({
+          data: {
+            organisationId: orgId,
+            memberId: member.id,
+            contributionTypeId: type.id,
+            amount: line.amount,
+            paymentDate: parseDateOnly(dateString),
+            method,
+            mobileRef,
+            forMonth: line.forMonth,
+            notes: notes || null,
+            recordedById: req.user.id,
+          },
+          select: PAYMENT_SELECT,
+        });
+        await logAudit(tx, req, 'PAYMENT_CREATED', 'Payment', created.id, {
+          member: member.name,
+          contributionType: type.name,
+          amount: line.amount,
+          paymentDate: dateString,
+          forMonth: line.forMonth,
           method,
           mobileRef,
-          notes: notes || null,
-          recordedById: req.user.id,
-        },
-        select: PAYMENT_SELECT,
-      });
-      await logAudit(tx, req, 'PAYMENT_CREATED', 'Payment', created.id, {
-        member: member.name,
-        contributionType: type.name,
-        amount,
-        paymentDate: dateString,
-        method,
-        mobileRef,
-      });
-      return created;
+          ...(several ? { paidWithMonths: lines.map((l) => l.forMonth) } : {}),
+        });
+        out.push(created);
+      }
+      return out;
     });
 
-    res.status(201).json({ payment: formatPayment(payment) });
+    if (several) return res.status(201).json({ payments: saved.map(formatPayment) });
+    res.status(201).json({ payment: formatPayment(saved[0]) });
   } catch (err) {
     next(err);
   }

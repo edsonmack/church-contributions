@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
-import { formatDay, formatLongDay, formatNumber, formatTZS, monthLabel, todayTZ } from '../format.js';
+import { formatDay, formatLongDay, formatNumber, formatTZS, monthLabel, shiftMonth, todayTZ } from '../format.js';
 import { pickDefaultType, saveLastType } from '../prefs.js';
+import AmountInput from './AmountInput.jsx';
 import MemberPicker from './MemberPicker.jsx';
 
 const defaultAmountFor = (types, id) => {
@@ -26,6 +27,10 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
   const [error, setError] = useState('');
   const [monthly, setMonthly] = useState(null);
   const [focusSignal, setFocusSignal] = useState(0);
+  // Paying for several months at once: which months are ticked, and the amount for each.
+  const [several, setSeveral] = useState(false);
+  const [ticked, setTicked] = useState([]);
+  const [monthAmounts, setMonthAmounts] = useState({});
 
   const today = todayTZ();
   const effectiveDate = date || today;
@@ -34,6 +39,14 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
   const expected = selectedType ? selectedType.defaultAmount : null;
   // A contribution tied to a month counts for that month, whatever the date received.
   const forMonth = (selectedType && selectedType.startMonth) || effectiveDate;
+  // Only a contribution that repeats every month can be paid ahead. One tied to a month is already fixed.
+  const canPickMonths = Boolean(selectedType) && !selectedType.startMonth;
+  const multi = several && canPickMonths;
+  // The months offered: two before this one, and nine after it.
+  const monthChoices = Array.from({ length: 12 }, (_, i) => shiftMonth(month, i - 2));
+  const amountFor = (m) => (monthAmounts[m] !== undefined ? monthAmounts[m] : defaultAmountFor(types, typeId));
+  const chosen = [...ticked].sort();
+  const total = chosen.reduce((sum, m) => sum + (Number(amountFor(m)) || 0), 0);
 
   const load = useCallback(async () => {
     setBoot({ status: 'loading', error: '' });
@@ -102,8 +115,13 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
     [statusMap]
   );
 
+  function toggleMonth(m) {
+    setTicked((list) => (list.includes(m) ? list.filter((x) => x !== m) : [...list, m]));
+  }
+
   function changeType(id) {
     setTypeId(id);
+    setMonthAmounts({});
     setAmount(defaultAmountFor(types, id));
     saveLastType(id);
   }
@@ -113,7 +131,13 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
     setError('');
     if (!member) return setError('Choose a member.');
     const value = Number(amount);
-    if (!value) return setError('Enter the amount.');
+    if (multi) {
+      if (chosen.length === 0) return setError('Tick at least one month.');
+      const missing = chosen.find((m) => !Number(amountFor(m)));
+      if (missing) return setError(`Enter the amount for ${monthLabel(missing)}.`);
+    } else if (!value) {
+      return setError('Enter the amount.');
+    }
     if (method === 'MOBILE_MONEY' && mobileRef.trim().length < 4) {
       return setError('Enter the mobile money reference from the confirmation message.');
     }
@@ -123,15 +147,25 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
       const body = {
         memberId: member.id,
         contributionTypeId: typeId,
-        amount: value,
         method,
         paymentDate: effectiveDate,
       };
+      if (multi) body.months = chosen.map((m) => ({ month: m, amount: Number(amountFor(m)) }));
+      else body.amount = value;
       if (method === 'MOBILE_MONEY') body.mobileRef = mobileRef.trim();
       if (notes.trim()) body.notes = notes.trim();
 
-      const { payment } = await api.createPayment(body);
-      notify(`Saved ${formatTZS(payment.amount)} from ${payment.member.name}`);
+      if (multi) {
+        const { payments } = await api.createPayment(body);
+        const sum = payments.reduce((a, p) => a + p.amount, 0);
+        notify(`Saved ${payments.length} months, ${formatTZS(sum)} from ${payments[0].member.name}`);
+        setSeveral(false);
+        setTicked([]);
+        setMonthAmounts({});
+      } else {
+        const { payment } = await api.createPayment(body);
+        notify(`Saved ${formatTZS(payment.amount)} from ${payment.member.name}`);
+      }
 
       // Ready for the next person: keep the type, date and method, clear the rest.
       setMember(null);
@@ -218,6 +252,50 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
           )}
         </div>
 
+        {canPickMonths && (
+          <div className="field">
+            <label className="check">
+              <input type="checkbox" checked={several} onChange={(e) => setSeveral(e.target.checked)} />
+              <span>Paying for several months</span>
+            </label>
+          </div>
+        )}
+
+        {multi && (
+          <fieldset className="field">
+            <legend>Tick the months this money is for</legend>
+            <div className="segmented months">
+              {monthChoices.map((m) => (
+                <label key={m}>
+                  <input type="checkbox" checked={ticked.includes(m)} onChange={() => toggleMonth(m)} />
+                  <span>{monthLabel(m).replace(/^(\w{3})\w*/, '$1')}</span>
+                </label>
+              ))}
+            </div>
+            {chosen.length > 0 && (
+              <>
+                <ul className="month-amounts" aria-label="Amount for each month">
+                  {chosen.map((m) => (
+                    <li key={m}>
+                      <span className="month-name">{monthLabel(m)}</span>
+                      <AmountInput
+                        value={amountFor(m)}
+                        onChange={(v) => setMonthAmounts((a) => ({ ...a, [m]: v }))}
+                        label={`Amount for ${monthLabel(m)}`}
+                      />
+                    </li>
+                  ))}
+                </ul>
+                <p className="month-total">
+                  {chosen.length} {chosen.length === 1 ? 'month' : 'months'}, total {formatTZS(total)}
+                </p>
+              </>
+            )}
+            <p className="hint">Each month is saved as its own payment, so a mistake can be voided one month at a time.</p>
+          </fieldset>
+        )}
+
+        {!multi && (
         <div className="field">
           <label htmlFor="amount">Amount</label>
           <div className="amount">
@@ -234,6 +312,7 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
           </div>
           {expected && <p className="hint">Usual amount: {formatTZS(expected)}</p>}
         </div>
+        )}
 
         <fieldset className="field">
           <legend>Paid by</legend>

@@ -35,15 +35,21 @@ function paymentsInPeriod(orgId, range, basis) {
   return {
     organisationId: orgId,
     OR: [
-      { contributionType: { startMonth: null }, paymentDate: { gte: range.from, lte: range.to } },
+      // A type tied to a month counts in that month.
       { contributionType: { startMonth: { gte: fromMonth, lte: toMonth } } },
+      // Otherwise a payment marked "for month" counts in that month...
+      { contributionType: { startMonth: null }, forMonth: { gte: fromMonth, lte: toMonth } },
+      // ...and one with no month marked counts by the date received.
+      { contributionType: { startMonth: null }, forMonth: null, paymentDate: { gte: range.from, lte: range.to } },
     ],
   };
 }
 
-// The month a payment counts for: its type's month if it has one, else the month it was received.
+// The month a payment counts for: its type's month if it has one, else the month it was marked for,
+// else the month it was received. With basis "received" it is always the month it was received.
 const effectiveMonth = (p, basis) =>
-  (basis !== 'received' && p.contributionType && p.contributionType.startMonth) || isoDate(p.paymentDate).slice(0, 7);
+  (basis !== 'received' && ((p.contributionType && p.contributionType.startMonth) || p.forMonth)) ||
+  isoDate(p.paymentDate).slice(0, 7);
 
 // ?basis=contribution (default) or ?basis=received. Returns null when the value is not allowed.
 function parseBasis(value) {
@@ -61,7 +67,12 @@ async function monthlyStatus(orgId, type, askedMonth, basis) {
   const { from, to } = monthRange(month);
 
   const where = { organisationId: orgId, contributionTypeId: type.id, voidedAt: null };
-  if (byReceived || !type.startMonth) where.paymentDate = { gte: from, lte: to };
+  if (byReceived) {
+    where.paymentDate = { gte: from, lte: to };
+  } else if (!type.startMonth) {
+    // Marked for this month, or not marked and received in it.
+    where.OR = [{ forMonth: month }, { forMonth: null, paymentDate: { gte: from, lte: to } }];
+  }
   const payments = await prisma.payment.findMany({
     where,
     select: { memberId: true, amount: true },
@@ -129,6 +140,7 @@ async function summarise(orgId, range, yearParam, basis) {
       amount: true,
       method: true,
       paymentDate: true,
+      forMonth: true,
       voidedAt: true,
       contributionType: { select: { id: true, name: true, startMonth: true } },
     },
@@ -348,6 +360,7 @@ router.get('/export', async (req, res, next) => {
         method: true,
         mobileRef: true,
         paymentDate: true,
+        forMonth: true,
         notes: true,
         createdAt: true,
         voidedAt: true,

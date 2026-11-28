@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { dayOfTimestamp, formatDay, formatTZS, formatWhen } from '../format.js';
+import { dayOfTimestamp, formatDay, formatTZS, formatWhen, monthLabel } from '../format.js';
 
 export default function RecentPayments({ refreshKey, onVoid }) {
   const [state, setState] = useState({ status: 'loading', payments: [], error: '' });
@@ -45,6 +45,7 @@ export default function RecentPayments({ refreshKey, onVoid }) {
                   <div className="entry-line">
                     Entered by {p.recordedBy.name}, {formatWhen(p.createdAt)}
                   </div>
+                  {p.forMonth && <div className="entry-line">For {monthLabel(p.forMonth)}</div>}
                   {received && <div className="entry-line">Received on {formatDay(p.paymentDate)}</div>}
                   {voided && (
                     <div className="entry-line">

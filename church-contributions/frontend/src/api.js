@@ -131,6 +131,7 @@ export const api = {
   updateUser: (id, body) => request('PATCH', `/users/${encodeURIComponent(id)}`, body),
 
   allMembers: () => request('GET', '/members'),
+  similarMembers: (name) => request('GET', `/members/similar?name=${encodeURIComponent(name)}`),
   addMember: (body) => request('POST', '/members', body),
   addMembers: (members) => request('POST', '/members/bulk', { members }),
   updateMember: (id, body) => request('PATCH', `/members/${encodeURIComponent(id)}`, body),

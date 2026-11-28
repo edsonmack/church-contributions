@@ -3,6 +3,7 @@ const prisma = require('../db');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { clean, normalisePhone } = require('../validate');
 const { logAudit } = require('../audit');
+const { findSimilarMembers } = require('../similar');
 
 const router = express.Router();
 
@@ -56,11 +57,43 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-// Add one member.
+// Members whose name looks like the one typed, including deactivated ones.
+// GET /api/members/similar?name=Anna%20Lauwo   (used by the Add member form while you type)
+router.get('/similar', async (req, res, next) => {
+  try {
+    const name = clean(req.query.name);
+    if (name.length < 2) return res.json({ matches: [] });
+    const all = await prisma.member.findMany({
+      where: { organisationId: req.user.organisationId },
+      select: { id: true, name: true, phone: true, active: true },
+    });
+    res.json({ matches: findSimilarMembers(name, all) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Add one member. If the name looks like an existing member's, the answer is 409 with the matches,
+// and the same request sent again with allowDuplicate: true adds the member anyway.
 router.post('/', async (req, res, next) => {
   try {
     const { errors, data } = validateMember(req.body || {});
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
+
+    if (req.body.allowDuplicate !== true) {
+      const all = await prisma.member.findMany({
+        where: { organisationId: req.user.organisationId },
+        select: { id: true, name: true, phone: true, active: true },
+      });
+      const matches = findSimilarMembers(data.name, all);
+      if (matches.length) {
+        return res.status(409).json({
+          error: 'A member with a similar name already exists. Check the list, or add anyway if this is a different person.',
+          code: 'SIMILAR_NAME',
+          matches,
+        });
+      }
+    }
 
     if (data.phone) {
       const clash = await prisma.member.findFirst({
@@ -79,6 +112,7 @@ router.post('/', async (req, res, next) => {
       await logAudit(tx, req, 'MEMBER_CREATED', 'Member', created.id, {
         name: created.name,
         phone: created.phone,
+        ...(req.body.allowDuplicate === true ? { addedDespiteSimilarName: true } : {}),
       });
       return created;
     });
