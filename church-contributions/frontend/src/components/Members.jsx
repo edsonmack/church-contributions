@@ -18,12 +18,41 @@ function AddMember({ onDone, notify }) {
   const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Members whose name looks like the one typed, and which typed name they were found for.
+  const [similar, setSimilar] = useState({ name: '', matches: [] });
   const nameRef = useRef(null);
 
   // An old error should disappear as soon as the person starts correcting the form.
   useEffect(() => {
     setError('');
   }, [name, phone]);
+
+  // While typing, look for people already in the list with a similar name.
+  useEffect(() => {
+    const typed = name.trim();
+    if (typed.length < 2) {
+      setSimilar({ name: '', matches: [] });
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api
+        .similarMembers(typed)
+        .then(({ matches }) => {
+          if (!cancelled) setSimilar({ name: typed, matches });
+        })
+        .catch(() => {
+          /* the server checks again when you save, so a failed look-up is not a problem */
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [name]);
+
+  // The warning only counts while it still matches what is in the box.
+  const warned = similar.matches.length > 0 && similar.name === name.trim();
 
   async function submit(e) {
     e.preventDefault();
@@ -33,14 +62,22 @@ function AddMember({ onDone, notify }) {
     try {
       const body = { name: name.trim() };
       if (phone.trim()) body.phone = phone.trim();
+      // Seeing the warning and tapping "Add anyway" is the person saying this is someone new.
+      if (warned) body.allowDuplicate = true;
       const { member } = await api.addMember(body);
       notify(`Added ${member.name}`);
       setName('');
       setPhone('');
+      setSimilar({ name: '', matches: [] });
       onDone();
       if (nameRef.current) nameRef.current.focus();
     } catch (err) {
-      setError(err.message);
+      if (err.data && err.data.code === 'SIMILAR_NAME') {
+        // The server found a similar name before the screen did. Show it; the next tap adds anyway.
+        setSimilar({ name: name.trim(), matches: err.data.matches });
+      } else {
+        setError(err.message);
+      }
     } finally {
       setBusy(false);
     }
@@ -71,9 +108,26 @@ function AddMember({ onDone, notify }) {
           placeholder="0712 345 678"
         />
       </div>
+      {warned && (
+        <div className="dupe" role="status">
+          <p className="dupe-title">
+            {similar.matches.length === 1 ? 'This name is already in your list:' : 'Similar names are already in your list:'}
+          </p>
+          <ul>
+            {similar.matches.map((m) => (
+              <li key={m.id}>
+                <span className="dupe-name">{m.name}</span>
+                {m.phone ? `, ${m.phone}` : ', no phone number'}
+                {!m.active && <span className="chip chip-unpaid">Deactivated</span>}
+              </li>
+            ))}
+          </ul>
+          <p className="hint">If this is a different person, tap Add anyway. Otherwise clear the name.</p>
+        </div>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-        {busy ? 'Adding…' : 'Add member'}
+        {busy ? 'Adding…' : warned ? 'Add anyway' : 'Add member'}
       </button>
     </form>
   );

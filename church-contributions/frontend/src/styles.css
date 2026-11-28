@@ -998,3 +998,73 @@ a.btn-link {
 .month-fixed .month-label {
   text-align: left;
 }
+
+
+/* Warning that a similar name is already in the member list */
+.dupe {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  color: var(--partial);
+  background: var(--partial-bg);
+  border-radius: 8px;
+}
+
+.dupe-title {
+  margin: 0 0 6px;
+  font-weight: 700;
+}
+
+.dupe ul {
+  margin: 0 0 6px;
+  padding-left: 20px;
+}
+
+.dupe li {
+  margin: 2px 0;
+}
+
+.dupe-name {
+  font-weight: 700;
+}
+
+.dupe .chip {
+  margin-left: 8px;
+}
+
+.dupe .hint {
+  color: inherit;
+}
+
+/* Paying for several months at once */
+.segmented.months {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.segmented.months span {
+  min-height: 46px;
+  padding: 6px 4px;
+  font-size: 0.95rem;
+}
+
+.month-amounts {
+  list-style: none;
+  margin: 14px 0 6px;
+  padding: 0;
+}
+
+.month-amounts li {
+  display: grid;
+  grid-template-columns: 1fr minmax(120px, 150px);
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+}
+
+.month-amounts .month-name {
+  font-weight: 700;
+}
+
+.month-total {
+  margin: 8px 0 0;
+  font-weight: 700;
+}

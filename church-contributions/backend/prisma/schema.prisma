@@ -99,6 +99,7 @@ model Payment {
   paymentDate        DateTime      @db.Date  // when money was received (backdating allowed, no future dates)
   method             PaymentMethod
   mobileRef          String?       // mobile money transaction reference
+  forMonth           String?       // optional "YYYY-MM": the month this payment is for, when it differs from the month received
   notes              String?
   recordedById       String
   createdAt          DateTime      @default(now()) // actual time of entry, separate from paymentDate
