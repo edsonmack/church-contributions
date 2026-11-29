@@ -141,5 +141,6 @@ export const api = {
 
   allContributionTypes: () => request('GET', '/contribution-types'),
   addContributionType: (body) => request('POST', '/contribution-types', body),
+  moveTypePayments: (id, body) => request('POST', `/contribution-types/${encodeURIComponent(id)}/move-payments`, body),
   updateContributionType: (id, body) => request('PATCH', `/contribution-types/${encodeURIComponent(id)}`, body),
 };

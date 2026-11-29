@@ -155,4 +155,69 @@ router.patch('/:id', requireRole('OWNER'), async (req, res, next) => {
   }
 });
 
+// Move all the payments of one type onto another, for example from "ADA - AUGUST 2026" onto a single "ADA".
+// A payment moved off a type tied to a month is marked "for" that month, so every report stays the same.
+// The old type is switched off (never deleted). Without confirm: true this only previews what would move.
+// POST /api/contribution-types/:id/move-payments   { targetId, confirm }
+router.post('/:id/move-payments', requireRole('OWNER'), async (req, res, next) => {
+  try {
+    const orgId = req.user.organisationId;
+    const body = req.body || {};
+    const targetId = clean(body.targetId);
+    if (!targetId) return res.status(400).json({ error: 'Choose the contribution to move the payments to' });
+    if (targetId === req.params.id) return res.status(400).json({ error: 'Choose a different contribution' });
+
+    const source = await prisma.contributionType.findFirst({ where: { id: req.params.id, organisationId: orgId } });
+    if (!source) return res.status(404).json({ error: 'Contribution type not found' });
+    const target = await prisma.contributionType.findFirst({ where: { id: targetId, organisationId: orgId } });
+    if (!target) return res.status(404).json({ error: 'The contribution to move to was not found' });
+    if (target.startMonth) {
+      return res.status(400).json({
+        error: `${target.name} is tied to one month. Move the payments to a contribution that repeats every month, such as ADA with no month.`,
+      });
+    }
+
+    const payments = await prisma.payment.findMany({
+      where: { organisationId: orgId, contributionTypeId: source.id },
+      select: { id: true, amount: true, voidedAt: true },
+    });
+    const live = payments.filter((p) => !p.voidedAt);
+    const preview = {
+      source: { id: source.id, name: source.name, startMonth: source.startMonth },
+      target: { id: target.id, name: target.name },
+      count: payments.length,
+      voidedCount: payments.length - live.length,
+      total: live.reduce((sum, p) => sum + p.amount, 0),
+      countsForMonth: source.startMonth || null,
+    };
+
+    if (body.confirm !== true) return res.json({ moved: false, ...preview });
+    if (payments.length === 0) {
+      return res.status(400).json({ error: `${source.name} has no payments to move` });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const data = { contributionTypeId: target.id };
+      if (source.startMonth) data.forMonth = source.startMonth; // keeps them in the same month in every report
+      await tx.payment.updateMany({ where: { organisationId: orgId, contributionTypeId: source.id }, data });
+      await tx.contributionType.update({ where: { id: source.id }, data: { active: false } });
+      await logAudit(tx, req, 'PAYMENTS_MOVED', 'ContributionType', source.id, {
+        from: source.name,
+        to: target.name,
+        fromId: source.id,
+        toId: target.id,
+        count: payments.length,
+        total: preview.total,
+        forMonth: source.startMonth || null,
+        paymentIds: payments.map((p) => p.id),
+        deactivatedSource: source.active,
+      });
+    });
+
+    res.json({ moved: true, ...preview });
+  } catch (err) {
+    next(err);
+  }
+});
+
 module.exports = router;

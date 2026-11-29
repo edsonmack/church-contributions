@@ -74,8 +74,90 @@ function AddType({ onDone, notify }) {
   );
 }
 
-function TypeRow({ type, canEdit, onChanged, notify }) {
+// Move every payment of a month-tied type (ADA - AUGUST 2026) onto one type that repeats every month (ADA).
+function MovePayments({ type, targets, onDone, onCancel, notify }) {
+  const [targetId, setTargetId] = useState('');
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function choose(id) {
+    setTargetId(id);
+    setPreview(null);
+    setError('');
+    if (!id) return;
+    setBusy(true);
+    try {
+      setPreview(await api.moveTypePayments(type.id, { targetId: id }));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirm() {
+    setBusy(true);
+    setError('');
+    try {
+      const done = await api.moveTypePayments(type.id, { targetId, confirm: true });
+      notify(`Moved ${done.count} ${done.count === 1 ? 'payment' : 'payments'} to ${done.target.name}`);
+      onDone();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className="row is-editing">
+      <div className="row-edit">
+        <h3 className="group-title">Move payments from {type.name}</h3>
+        {targets.length === 0 ? (
+          <p className="hint">
+            First add a contribution with no month, for example ADA, on the form above. Then you can move these payments to it.
+          </p>
+        ) : (
+          <div className="field">
+            <label htmlFor={`move-${type.id}`}>Move them to</label>
+            <select id={`move-${type.id}`} value={targetId} onChange={(e) => choose(e.target.value)} disabled={busy}>
+              <option value="">Choose a contribution…</option>
+              {targets.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        {preview && (
+          <p className="dupe" role="status">
+            {preview.count === 0
+              ? `${type.name} has no payments to move.`
+              : `${preview.count} ${preview.count === 1 ? 'payment' : 'payments'} (${formatTZS(preview.total)}${
+                  preview.voidedCount ? `, plus ${preview.voidedCount} voided` : ''
+                }) will move to ${preview.target.name}.${
+                  preview.countsForMonth ? ` They will still count for ${monthLabel(preview.countsForMonth)}.` : ''
+                } ${type.name} will then be deactivated.`}
+          </p>
+        )}
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="row-edit-actions">
+          <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy}>
+            Cancel
+          </button>
+          {preview && preview.count > 0 && (
+            <button type="button" className="btn btn-primary" onClick={confirm} disabled={busy}>
+              {busy ? 'Moving…' : `Move ${preview.count} ${preview.count === 1 ? 'payment' : 'payments'}`}
+            </button>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function TypeRow({ type, canEdit, targets, onChanged, notify }) {
   const [editing, setEditing] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [name, setName] = useState(type.name);
   const [amount, setAmount] = useState(type.defaultAmount ? String(type.defaultAmount) : '');
   const [startMonth, setStartMonth] = useState(type.startMonth || '');
@@ -124,6 +206,21 @@ function TypeRow({ type, canEdit, onChanged, notify }) {
     }
   }
 
+  if (moving) {
+    return (
+      <MovePayments
+        type={type}
+        targets={targets}
+        notify={notify}
+        onCancel={() => setMoving(false)}
+        onDone={() => {
+          setMoving(false);
+          onChanged();
+        }}
+      />
+    );
+  }
+
   if (editing) {
     return (
       <li className="row is-editing">
@@ -169,6 +266,11 @@ function TypeRow({ type, canEdit, onChanged, notify }) {
           <button type="button" className="btn btn-link" onClick={startEdit} aria-label={`Edit ${type.name}`}>
             Edit
           </button>
+          {type.startMonth && (
+            <button type="button" className="btn btn-link" onClick={() => setMoving(true)} aria-label={`Move payments from ${type.name}`}>
+              Move payments
+            </button>
+          )}
           <button type="button" className="btn btn-link" onClick={toggle} disabled={busy} aria-label={`${type.active ? 'Deactivate' : 'Reactivate'} ${type.name}`}>
             {type.active ? 'Deactivate' : 'Reactivate'}
           </button>
@@ -223,7 +325,14 @@ export default function ContributionTypes({ role, notify }) {
         {state.types.length > 0 && (
           <ul className="rows">
             {state.types.map((t) => (
-              <TypeRow key={t.id} type={t} canEdit={canEdit} onChanged={load} notify={notify} />
+              <TypeRow
+                key={t.id}
+                type={t}
+                canEdit={canEdit}
+                targets={state.types.filter((x) => x.active && !x.startMonth && x.id !== t.id)}
+                onChanged={load}
+                notify={notify}
+              />
             ))}
           </ul>
         )}
