@@ -1141,3 +1141,33 @@ a.btn-link {
   border-top: 2px solid var(--ink);
   border-bottom: 0;
 }
+
+
+/* Months a member has already paid, inside the several-months grid */
+.segmented.months span {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.segmented.months small {
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.segmented.months .month-paid {
+  color: var(--paid);
+}
+
+.segmented.months .month-part {
+  color: var(--partial);
+}
+
+.segmented.months input:checked + span small {
+  color: inherit;
+}
+
+.month-window {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0 0;
+}
