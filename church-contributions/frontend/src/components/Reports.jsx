@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { formatTZS, monthLabel, shiftMonth, todayTZ } from '../format.js';
+import { formatNumber, formatTZS, monthLabel, shiftMonth, todayTZ } from '../format.js';
 
 const METHODS = [
   { key: 'CASH', label: 'Cash' },
@@ -70,6 +70,8 @@ export default function Reports({ notify }) {
   const data = state.data;
   const typeMax = data ? Math.max(0, ...data.byContributionType.map((t) => t.total)) : 0;
   const monthMax = data && data.byMonth ? Math.max(0, ...data.byMonth.map((m) => m.total)) : 0;
+  // In the month-by-month table, only the months that have payments, so a phone is not full of dashes.
+  const gridMonths = data && data.byMonth ? data.byMonth.filter((m) => m.total > 0).map((m) => m.month) : [];
   const label = mode === 'month' ? monthLabel(month) : year;
   const atLatest = mode === 'month' ? month >= thisMonth : year >= thisYear;
 
@@ -220,6 +222,50 @@ export default function Reports({ notify }) {
                   />
                 ))}
               </ul>
+            </>
+          )}
+
+          {data.byContributionMonth && data.byContributionMonth.length > 0 && (
+            <>
+              <h2 className="report-gap">Each contribution, month by month</h2>
+              <p className="hint">Amounts in shillings. Months with no payments are left out here, but the Excel file has all 12.</p>
+              <div className="grid-wrap" role="region" aria-label="Each contribution, month by month" tabIndex={0}>
+                <table className="month-grid">
+                  <thead>
+                    <tr>
+                      <th scope="col">Contribution</th>
+                      {gridMonths.map((m) => (
+                        <th scope="col" key={m}>{monthLabel(m).slice(0, 3)}</th>
+                      ))}
+                      <th scope="col">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.byContributionMonth.map((line) => (
+                      <tr key={line.contributionTypeId}>
+                        <th scope="row">{line.name}</th>
+                        {line.months
+                          .filter((m) => gridMonths.includes(m.month))
+                          .map((m) => (
+                            <td key={m.month}>{m.total ? formatNumber(m.total) : '–'}</td>
+                          ))}
+                        <td className="grid-total">{formatNumber(line.total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <th scope="row">All</th>
+                      {data.byMonth
+                        .filter((m) => gridMonths.includes(m.month))
+                        .map((m) => (
+                          <td key={m.month}>{formatNumber(m.total)}</td>
+                        ))}
+                      <td className="grid-total">{formatNumber(data.totalCollected)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
             </>
           )}
         </section>

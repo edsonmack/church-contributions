@@ -1086,3 +1086,58 @@ a.btn-link {
   border-top: 1px dashed var(--rule);
   font-size: 0.95rem;
 }
+
+
+/* Each contribution, month by month: a table that slides sideways on a phone */
+.grid-wrap {
+  overflow-x: auto;
+  margin: 8px 0 0;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.month-grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+.month-grid th,
+.month-grid td {
+  padding: 8px 10px;
+  text-align: right;
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.month-grid thead th {
+  color: var(--on-ink);
+  background: var(--ink);
+  font-weight: 700;
+}
+
+.month-grid th:first-child {
+  position: sticky;
+  left: 0;
+  text-align: left;
+  font-weight: 700;
+  background: var(--paper);
+  border-right: 1px solid var(--rule);
+}
+
+.month-grid thead th:first-child {
+  background: var(--ink);
+}
+
+.month-grid .grid-total,
+.month-grid tfoot th,
+.month-grid tfoot td {
+  font-weight: 700;
+}
+
+.month-grid tfoot th,
+.month-grid tfoot td {
+  border-top: 2px solid var(--ink);
+  border-bottom: 0;
+}
