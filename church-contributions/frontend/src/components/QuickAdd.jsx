@@ -31,6 +31,8 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
   const [several, setSeveral] = useState(false);
   const [ticked, setTicked] = useState([]);
   const [monthAmounts, setMonthAmounts] = useState({});
+  const [windowShift, setWindowShift] = useState(0); // moves the offered months earlier or later
+  const [paidByMonth, setPaidByMonth] = useState({}); // what this member has already paid, per month
 
   const today = todayTZ();
   const effectiveDate = date || today;
@@ -42,8 +44,8 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
   // Only a contribution that repeats every month can be paid ahead. One tied to a month is already fixed.
   const canPickMonths = Boolean(selectedType) && !selectedType.startMonth;
   const multi = several && canPickMonths;
-  // The months offered: two before this one, and nine after it.
-  const monthChoices = Array.from({ length: 12 }, (_, i) => shiftMonth(month, i - 2));
+  // The months offered: two before this one, and nine after it, moved by the Earlier / Later buttons.
+  const monthChoices = Array.from({ length: 12 }, (_, i) => shiftMonth(month, windowShift + i - 2));
   const amountFor = (m) => (monthAmounts[m] !== undefined ? monthAmounts[m] : defaultAmountFor(types, typeId));
   const chosen = [...ticked].sort();
   const total = chosen.reduce((sum, m) => sum + (Number(amountFor(m)) || 0), 0);
@@ -98,6 +100,32 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
       cancelled = true;
     };
   }, [typeId, expected, month, refreshKey]);
+
+  // For the several-months grid: what the chosen member has already paid for each month, so nothing is paid twice.
+  useEffect(() => {
+    if (!multi || !member || !typeId) {
+      setPaidByMonth({});
+      return undefined;
+    }
+    let cancelled = false;
+    api
+      .memberPayments(member.id, typeId)
+      .then(({ payments }) => {
+        if (cancelled) return;
+        const sums = {};
+        payments.forEach((p) => {
+          const m = p.forMonth || p.paymentDate.slice(0, 7);
+          sums[m] = (sums[m] || 0) + p.amount;
+        });
+        setPaidByMonth(sums);
+      })
+      .catch(() => {
+        if (!cancelled) setPaidByMonth({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [multi, member, typeId, refreshKey]);
 
   const statusMap = useMemo(
     () => new Map(((monthly && monthly.members) || []).map((row) => [row.memberId, row])),
@@ -268,10 +296,32 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
               {monthChoices.map((m) => (
                 <label key={m}>
                   <input type="checkbox" checked={ticked.includes(m)} onChange={() => toggleMonth(m)} />
-                  <span>{monthLabel(m).replace(/^(\w{3})\w*/, '$1')}</span>
+                  <span>
+                    {monthLabel(m).replace(/^(\w{3})\w*/, '$1')}
+                    {paidByMonth[m] > 0 && (
+                      <small className={expected && paidByMonth[m] >= expected ? 'month-paid' : 'month-part'}>
+                        Paid {formatNumber(paidByMonth[m])}
+                      </small>
+                    )}
+                  </span>
                 </label>
               ))}
             </div>
+            <div className="month-window">
+              <button type="button" className="btn btn-link" onClick={() => setWindowShift((n) => n - 6)}>
+                Earlier months
+              </button>
+              <button type="button" className="btn btn-link" onClick={() => setWindowShift((n) => n + 6)}>
+                Later months
+              </button>
+            </div>
+            {member && (
+              <p className="hint">
+                {Object.keys(paidByMonth).length
+                  ? `The amounts shown are what ${member.name} has already paid for each month.`
+                  : `${member.name} has no earlier payments for this contribution.`}
+              </p>
+            )}
             {chosen.length > 0 && (
               <>
                 <ul className="month-amounts" aria-label="Amount for each month">
