@@ -152,6 +152,7 @@ async function summarise(orgId, range, yearParam, basis) {
   const byMethod = { CASH: { total: 0, count: 0 }, MOBILE_MONEY: { total: 0, count: 0 } };
   const byType = new Map();
   const byMonth = new Map();
+  const grid = new Map(); // contribution -> its total in each month (whole-year reports only)
 
   if (yearParam) {
     for (let m = 1; m <= 12; m += 1) {
@@ -181,10 +182,20 @@ async function summarise(orgId, range, yearParam, basis) {
     t.count += 1;
     byType.set(p.contributionType.id, t);
 
-    const bucket = byMonth.get(effectiveMonth(p, basis));
+    const month = effectiveMonth(p, basis);
+    const bucket = byMonth.get(month);
     if (bucket) {
       bucket.total += p.amount;
       bucket.count += 1;
+      let line = grid.get(p.contributionType.id);
+      if (!line) {
+        line = { contributionTypeId: p.contributionType.id, name: p.contributionType.name, total: 0, months: {} };
+        grid.set(p.contributionType.id, line);
+      }
+      line.total += p.amount;
+      line.months[month] = (line.months[month] || { total: 0, count: 0 });
+      line.months[month].total += p.amount;
+      line.months[month].count += 1;
     }
   });
 
@@ -196,7 +207,23 @@ async function summarise(orgId, range, yearParam, basis) {
     byMethod,
     voided,
   };
-  if (yearParam) response.byMonth = [...byMonth.values()];
+  if (yearParam) {
+    response.byMonth = [...byMonth.values()];
+    // One line per contribution with its total in each month, in the same order as byMonth, for example
+    // ADA: Oct 20,000, Nov 18,000. Months with nothing paid are 0.
+    response.byContributionMonth = [...grid.values()]
+      .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
+      .map((line) => ({
+        contributionTypeId: line.contributionTypeId,
+        name: line.name,
+        total: line.total,
+        months: response.byMonth.map((m) => ({
+          month: m.month,
+          total: line.months[m.month] ? line.months[m.month].total : 0,
+          count: line.months[m.month] ? line.months[m.month].count : 0,
+        })),
+      }));
+  }
   return response;
 }
 
@@ -428,6 +455,42 @@ router.get('/export', async (req, res, next) => {
 
     section('Voided payments (not counted above)', ['', 'Amount (TZS)', 'Payments']);
     money(ws.addRow(['Voided', summary.voided.total, summary.voided.count]), [2]);
+
+    // --- Each contribution, month by month (whole year only) ---
+    if (summary.byContributionMonth) {
+      const wg = wb.addWorksheet('By contribution and month', { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] });
+      wg.columns = [
+        { header: 'Contribution', key: 'name', width: 28 },
+        ...summary.byMonth.map((m) => ({
+          header: monthName(m.month).replace(/^(\w{3})\w*/, '$1'),
+          key: m.month,
+          width: 13,
+          style: { numFmt: TZS_FORMAT },
+        })),
+        { header: 'Total', key: 'total', width: 16, style: { numFmt: TZS_FORMAT } },
+      ];
+      styleHeader(wg.getRow(1));
+      summary.byContributionMonth.forEach((line) => {
+        const row = { name: line.name, total: line.total };
+        line.months.forEach((m) => {
+          row[m.month] = m.total;
+        });
+        wg.addRow(row);
+      });
+      if (summary.byContributionMonth.length === 0) wg.addRow({ name: 'No payments in this period' });
+      const all = { name: 'All contributions', total: summary.totalCollected };
+      summary.byMonth.forEach((m) => {
+        all[m.month] = m.total;
+      });
+      const totalRow = wg.addRow(all);
+      totalRow.font = { bold: true };
+      wg.addRow([]);
+      wg.addRow([
+        byReceived
+          ? 'Each payment counts in the month the money was received.'
+          : 'Each payment counts in the month the contribution is for, whenever the money was received.',
+      ]).font = { italic: true, color: { argb: 'FF666666' } };
+    }
 
     // --- Payments ---
     const wp = wb.addWorksheet('Payments', { views: [{ state: 'frozen', ySplit: 1 }] });
