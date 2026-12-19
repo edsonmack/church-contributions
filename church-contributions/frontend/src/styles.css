@@ -1141,3 +1141,111 @@ a.btn-link {
   border-top: 2px solid var(--ink);
   border-bottom: 0;
 }
+
+/* ---------- Account balance and pots ---------- */
+
+.balance-total {
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--ink);
+  margin: 0.25rem 0 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.balance-total.is-negative,
+.money-negative {
+  color: var(--void);
+}
+
+.share {
+  margin: 0.5rem 0 1rem;
+}
+
+.share-bar {
+  display: flex;
+  height: 1.1rem;
+  border-radius: 0.55rem;
+  overflow: hidden;
+  background: var(--rule-soft);
+}
+
+.share-bar span {
+  display: block;
+  min-width: 3px;
+}
+
+.share-legend {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.share-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.92rem;
+}
+
+.share-legend i {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 0.2rem;
+  flex: none;
+}
+
+.share-short i {
+  background: var(--void);
+}
+
+.share-name {
+  flex: 1;
+}
+
+.share-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.share-short .share-value {
+  color: var(--void);
+  font-weight: 600;
+}
+
+.pot-list .row {
+  cursor: pointer;
+}
+
+.pot-amount {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.expense-total {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 700;
+  padding: 0.6rem 0;
+  border-top: 2px solid var(--rule);
+}
+
+.row.is-void .row-name,
+.row.is-void .row-line {
+  text-decoration: line-through;
+  color: var(--void);
+}
+
+.btn-plain {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}

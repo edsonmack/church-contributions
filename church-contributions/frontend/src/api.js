@@ -143,4 +143,13 @@ export const api = {
   addContributionType: (body) => request('POST', '/contribution-types', body),
   moveTypePayments: (id, body) => request('POST', `/contribution-types/${encodeURIComponent(id)}/move-payments`, body),
   updateContributionType: (id, body) => request('PATCH', `/contribution-types/${encodeURIComponent(id)}`, body),
+
+  // Money out and the account balance. A pot id is a contribution type id, or "general".
+  balance: () => request('GET', '/money/balance'),
+  pot: (id) => request('GET', `/money/pots/${encodeURIComponent(id)}`),
+  addExpense: (body) => request('POST', '/money/expenses', body),
+  voidExpense: (id, reason) => request('POST', `/money/expenses/${encodeURIComponent(id)}/void`, { reason }),
+  moveMoney: (body) => request('POST', '/money/moves', body),
+  voidMove: (id, reason) => request('POST', `/money/moves/${encodeURIComponent(id)}/void`, { reason }),
+  setOpeningBalance: (body) => request('PUT', '/money/opening-balance', body),
 };

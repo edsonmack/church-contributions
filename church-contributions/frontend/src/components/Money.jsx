@@ -1,0 +1,505 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '../api.js';
+import { formatDay, formatTZS, todayTZ } from '../format.js';
+import AmountInput from './AmountInput.jsx';
+import BalanceChart from './BalanceChart.jsx';
+
+const money = (n) => (n < 0 ? `−${formatTZS(-n)}` : formatTZS(n));
+
+// The account balance and its breakdown, shown at the top of the Dashboard. Tap to open the pots.
+export function BalanceSummary({ onOpen, refreshKey = 0 }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .balance()
+      .then((b) => !cancelled && setData(b))
+      .catch((err) => !cancelled && setError(err.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
+
+  if (error) return null; // the dashboard below still works without it
+  if (!data) return null;
+
+  return (
+    <section className="sheet" aria-labelledby="balance-card-title">
+      <h2 id="balance-card-title">Account balance</h2>
+      <button type="button" className="btn-plain" onClick={onOpen} aria-label={`Account balance ${money(data.total)}. Open the breakdown`}>
+        <div className={data.total < 0 ? 'balance-total is-negative' : 'balance-total'}>{money(data.total)}</div>
+      </button>
+      <BalanceChart general={data.general} pots={data.pots} />
+      <button type="button" className="btn btn-quiet btn-block" onClick={onOpen}>
+        See the breakdown and expenses
+      </button>
+    </section>
+  );
+}
+
+function Figures({ pot }) {
+  const lines = [];
+  if (pot.kind === 'GENERAL' && pot.openingBalance) lines.push(['Opening balance', pot.openingBalance]);
+  if (pot.target) lines.push(['Target', pot.target]);
+  lines.push(['Collected', pot.collected]);
+  if (pot.budget) lines.push(['Budget', pot.budget]);
+  lines.push(['Spent', pot.spent]);
+  if (pot.movedIn) lines.push([pot.kind === 'OWN' ? 'Covered by other pots' : 'Moved in', pot.movedIn]);
+  if (pot.movedOut) lines.push(['Moved out', pot.movedOut]);
+  return (
+    <dl className="tally-lines">
+      {lines.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{formatTZS(value)}</dd>
+        </div>
+      ))}
+      <div className="is-total">
+        <dt>{pot.balance < 0 ? 'Short' : 'Left'}</dt>
+        <dd className={pot.balance < 0 ? 'money-negative' : undefined}>{formatTZS(Math.abs(pot.balance))}</dd>
+      </div>
+    </dl>
+  );
+}
+
+// Add expenses one after another: the form stays open and clears after each save.
+function AddExpense({ potId, potName, onSaved, notify }) {
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [date, setDate] = useState(todayTZ());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function save(e) {
+    e.preventDefault();
+    setError('');
+    if (!amount) return setError('Enter the amount spent.');
+    if (note.trim().length < 2) return setError('Write what it was for, for example Food or Bus hire.');
+    setBusy(true);
+    try {
+      await api.addExpense({ potId, amount: Number(amount), note: note.trim(), expenseDate: date });
+      notify(`Added ${formatTZS(Number(amount))} for ${note.trim()} to ${potName}`);
+      setAmount('');
+      setNote('');
+      onSaved();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save} noValidate>
+      <div className="field">
+        <label htmlFor="exp-note">What it was for</label>
+        <input id="exp-note" type="text" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Food, transport, venue…" />
+      </div>
+      <div className="field">
+        <label htmlFor="exp-amount">Amount in shillings</label>
+        <AmountInput id="exp-amount" value={amount} onChange={setAmount} />
+      </div>
+      <div className="field">
+        <label htmlFor="exp-date">Date spent</label>
+        <input id="exp-date" type="date" max={todayTZ()} value={date} onChange={(e) => setDate(e.target.value)} />
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+        {busy ? 'Saving…' : 'Add expense'}
+      </button>
+    </form>
+  );
+}
+
+// Asks for a reason inline before voiding. Nothing is deleted: the line stays, crossed out.
+function VoidInline({ label, onVoid, onCancel }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(e) {
+    e.preventDefault();
+    if (reason.trim().length < 3) return setError('Write a short reason, at least 3 characters.');
+    setBusy(true);
+    try {
+      await onVoid(reason.trim());
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="row-edit" onSubmit={submit} noValidate>
+      <div className="field">
+        <label htmlFor="void-reason">Why void {label}?</label>
+        <input id="void-reason" type="text" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="row-edit-actions">
+        <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Voiding…' : 'Void'}</button>
+      </div>
+    </form>
+  );
+}
+
+function OpeningBalance({ pot, onSaved, notify }) {
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState(pot.openingBalance ? String(pot.openingBalance) : '');
+  const [date, setDate] = useState(pot.openingBalanceDate || todayTZ());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  if (!open) {
+    return (
+      <button type="button" className="btn btn-quiet btn-block" onClick={() => setOpen(true)}>
+        {pot.openingBalance ? 'Change the opening balance' : 'Set the opening balance'}
+      </button>
+    );
+  }
+  async function save(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api.setOpeningBalance({ amount: amount === '' ? null : Number(amount), date });
+      notify('Opening balance saved');
+      setOpen(false);
+      onSaved();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="row-edit" onSubmit={save} noValidate>
+      <p className="hint">Money that was already in the account before you started using the app. It counts in the General fund.</p>
+      <div className="field">
+        <label htmlFor="ob-amount">Opening balance in shillings</label>
+        <AmountInput id="ob-amount" value={amount} onChange={setAmount} />
+      </div>
+      <div className="field">
+        <label htmlFor="ob-date">As of</label>
+        <input id="ob-date" type="date" max={todayTZ()} value={date} onChange={(e) => setDate(e.target.value)} />
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="row-edit-actions">
+        <button type="button" className="btn btn-quiet" onClick={() => setOpen(false)} disabled={busy}>Cancel</button>
+        <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+      </div>
+    </form>
+  );
+}
+
+// Moves the shortfall from the General fund into a pot, or a pot's leftover back to the General fund.
+function MoveButton({ pot, generalBalance, onDone, notify }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const cover = pot.balance < 0;
+  const amount = Math.abs(pot.balance);
+  if (pot.kind !== 'OWN' || amount === 0) return null;
+
+  const text = cover
+    ? `Cover the ${formatTZS(amount)} shortfall from the General fund`
+    : `Move the ${formatTZS(amount)} left over to the General fund`;
+
+  async function go() {
+    setBusy(true);
+    setError('');
+    try {
+      await api.moveMoney(
+        cover
+          ? { fromPotId: 'general', toPotId: pot.id, amount, note: `General fund covered the ${pot.name} shortfall` }
+          : { fromPotId: pot.id, toPotId: 'general', amount, note: `${pot.name} leftover moved to the General fund` }
+      );
+      notify(cover ? `General fund covered ${formatTZS(amount)} for ${pot.name}` : `Moved ${formatTZS(amount)} to the General fund`);
+      setConfirming(false);
+      onDone();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!confirming) {
+    return (
+      <button type="button" className="btn btn-quiet btn-block" onClick={() => setConfirming(true)}>
+        {text}
+      </button>
+    );
+  }
+  return (
+    <div className="row-edit">
+      <p>
+        {text}?
+        {cover && generalBalance < amount && ` The General fund holds ${formatTZS(generalBalance)}, so it will go below zero.`}
+      </p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="row-edit-actions">
+        <button type="button" className="btn btn-quiet" onClick={() => setConfirming(false)} disabled={busy}>Cancel</button>
+        <button type="button" className="btn btn-primary" onClick={go} disabled={busy}>{busy ? 'Saving…' : 'Yes, record it'}</button>
+      </div>
+    </div>
+  );
+}
+
+function PotView({ potId, generalBalance, isOwner, onBack, onChanged, notify }) {
+  const [state, setState] = useState({ status: 'loading', data: null, error: '' });
+  const [voiding, setVoiding] = useState(null); // { kind: 'expense' | 'move', id }
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const reload = useCallback(() => {
+    setReloadKey((n) => n + 1);
+    onChanged();
+  }, [onChanged]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .pot(potId)
+      .then((data) => !cancelled && setState({ status: 'ready', data, error: '' }))
+      .catch((err) => !cancelled && setState({ status: 'error', data: null, error: err.message }));
+    return () => {
+      cancelled = true;
+    };
+  }, [potId, reloadKey]);
+
+  if (state.status === 'loading' && !state.data) return <section className="sheet"><p className="muted">Loading…</p></section>;
+  if (state.status === 'error') {
+    return (
+      <section className="sheet">
+        <p className="error">{state.error}</p>
+        <button type="button" className="btn btn-quiet" onClick={onBack}>Back</button>
+      </section>
+    );
+  }
+
+  const { pot, expenses, moves } = state.data;
+  const live = expenses.filter((e) => !e.voidedAt);
+  const spentListed = live.reduce((sum, e) => sum + e.amount, 0);
+
+  return (
+    <>
+      <section className="sheet" aria-labelledby="pot-title">
+        <button type="button" className="btn btn-link" onClick={onBack}>← All pots</button>
+        <h2 id="pot-title">{pot.name}</h2>
+        <Figures pot={pot} />
+        {pot.kind === 'OWN' && pot.target && pot.collected < pot.target && (
+          <p className="hint">{formatTZS(pot.target - pot.collected)} short of the target.</p>
+        )}
+        {pot.kind === 'OWN' && pot.budget && pot.spent > pot.budget && (
+          <p className="hint">Spending is {formatTZS(pot.spent - pot.budget)} over the budget.</p>
+        )}
+        {isOwner && <MoveButton pot={pot} generalBalance={generalBalance} onDone={reload} notify={notify} />}
+        {isOwner && pot.kind === 'GENERAL' && <OpeningBalance pot={pot} onSaved={reload} notify={notify} />}
+      </section>
+
+      <section className="sheet" aria-labelledby="add-exp-title">
+        <h2 id="add-exp-title">Add an expense to {pot.name}</h2>
+        <AddExpense potId={pot.id} potName={pot.name} onSaved={reload} notify={notify} />
+      </section>
+
+      <section className="ledger" aria-labelledby="exp-title">
+        <h2 id="exp-title">Expenses ({live.length})</h2>
+        {expenses.length === 0 && <p className="muted">No expenses yet.</p>}
+        {expenses.length > 0 && (
+          <ul className="rows">
+            {expenses.map((e) =>
+              voiding && voiding.kind === 'expense' && voiding.id === e.id ? (
+                <li key={e.id} className="row is-editing">
+                  <VoidInline
+                    label={`${e.note}, ${formatTZS(e.amount)}`}
+                    onCancel={() => setVoiding(null)}
+                    onVoid={async (reason) => {
+                      await api.voidExpense(e.id, reason);
+                      notify(`Voided ${e.note}`);
+                      setVoiding(null);
+                      reload();
+                    }}
+                  />
+                </li>
+              ) : (
+                <li key={e.id} className={e.voidedAt ? 'row is-void' : 'row'}>
+                  <div className="row-body">
+                    <div className="row-name">{e.note}</div>
+                    <div className="row-line">
+                      {formatDay(e.expenseDate)}
+                      {pot.kind === 'GENERAL' && e.pot.id !== 'general' ? ` · ${e.pot.name}` : ''}
+                      {e.recordedBy ? ` · by ${e.recordedBy.name}` : ''}
+                    </div>
+                    {e.voidedAt && <div className="row-line">Voided: {e.voidReason}</div>}
+                  </div>
+                  <div className="row-actions">
+                    <span className="pot-amount">{formatTZS(e.amount)}</span>
+                    {isOwner && !e.voidedAt && (
+                      <button type="button" className="btn btn-link" onClick={() => setVoiding({ kind: 'expense', id: e.id })} aria-label={`Void ${e.note}`}>
+                        Void
+                      </button>
+                    )}
+                  </div>
+                </li>
+              )
+            )}
+          </ul>
+        )}
+        {live.length > 0 && (
+          <div className="expense-total">
+            <span>Total spent</span>
+            <span>{formatTZS(spentListed)}</span>
+          </div>
+        )}
+
+        {moves.length > 0 && (
+          <>
+            <h3 className="group-title">Money moved</h3>
+            <ul className="rows">
+              {moves.map((m) =>
+                voiding && voiding.kind === 'move' && voiding.id === m.id ? (
+                  <li key={m.id} className="row is-editing">
+                    <VoidInline
+                      label={`this move of ${formatTZS(m.amount)}`}
+                      onCancel={() => setVoiding(null)}
+                      onVoid={async (reason) => {
+                        await api.voidMove(m.id, reason);
+                        notify('Move voided');
+                        setVoiding(null);
+                        reload();
+                      }}
+                    />
+                  </li>
+                ) : (
+                  <li key={m.id} className={m.voidedAt ? 'row is-void' : 'row'}>
+                    <div className="row-body">
+                      <div className="row-name">{m.fromPot.name} → {m.toPot.name}</div>
+                      <div className="row-line">
+                        {formatDay(m.moveDate)}
+                        {m.note ? ` · ${m.note}` : ''}
+                      </div>
+                      {m.voidedAt && <div className="row-line">Voided: {m.voidReason}</div>}
+                    </div>
+                    <div className="row-actions">
+                      <span className="pot-amount">{formatTZS(m.amount)}</span>
+                      {isOwner && !m.voidedAt && (
+                        <button type="button" className="btn btn-link" onClick={() => setVoiding({ kind: 'move', id: m.id })} aria-label={`Void move of ${formatTZS(m.amount)}`}>
+                          Void
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                )
+              )}
+            </ul>
+          </>
+        )}
+
+        {pot.kind === 'GENERAL' && pot.contributions.length > 0 && (
+          <>
+            <h3 className="group-title">Money in, by contribution</h3>
+            <ul className="rows">
+              {pot.contributions.map((c) => (
+                <li key={c.id} className="row">
+                  <div className="row-body"><div className="row-name">{c.name}</div></div>
+                  <div className="row-actions"><span className="pot-amount">{formatTZS(c.collected)}</span></div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+    </>
+  );
+}
+
+// The Balance page: the account balance, its split by pot, and each pot's expenses.
+export default function Money({ role, notify, refreshKey = 0 }) {
+  const isOwner = role === 'OWNER';
+  const [state, setState] = useState({ status: 'loading', data: null, error: '' });
+  const [potId, setPotId] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const changed = useCallback(() => setReloadKey((n) => n + 1), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .balance()
+      .then((data) => !cancelled && setState({ status: 'ready', data, error: '' }))
+      .catch((err) => !cancelled && setState((s) => ({ ...s, status: 'error', error: err.message })));
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey, refreshKey]);
+
+  if (state.status === 'loading' && !state.data) return <section className="sheet"><p className="muted">Loading…</p></section>;
+  if (state.status === 'error' && !state.data) {
+    return (
+      <section className="sheet">
+        <p className="error">{state.error}</p>
+        <button type="button" className="btn btn-primary" onClick={changed}>Try again</button>
+      </section>
+    );
+  }
+
+  const { total, general, pots } = state.data;
+
+  if (potId) {
+    return (
+      <PotView
+        potId={potId}
+        generalBalance={general.balance}
+        isOwner={isOwner}
+        onBack={() => setPotId(null)}
+        onChanged={changed}
+        notify={notify}
+      />
+    );
+  }
+
+  const all = [general, ...pots];
+  return (
+    <>
+      <section className="sheet" aria-labelledby="money-title">
+        <h2 id="money-title">Account balance</h2>
+        <div className={total < 0 ? 'balance-total is-negative' : 'balance-total'}>{money(total)}</div>
+        <BalanceChart general={general} pots={pots} />
+        {pots.length === 0 && (
+          <p className="hint">
+            Everything is in the General fund. To keep an event's money apart, such as a leaders retreat, open
+            Contribution types, choose Edit and set it to keep its own pot.
+          </p>
+        )}
+      </section>
+
+      <section className="ledger" aria-labelledby="pots-title">
+        <h2 id="pots-title">Pots</h2>
+        <p className="hint">These add up to the account balance. Tap one to see its expenses or add one.</p>
+        <ul className="rows pot-list">
+          {all.map((p) => (
+            <li key={p.id} className={p.active === false ? 'row is-off' : 'row'} onClick={() => setPotId(p.id)}>
+              <div className="row-body">
+                <div className="row-name">{p.name}</div>
+                <div className="row-line">
+                  Collected {formatTZS(p.collected)} · spent {formatTZS(p.spent)}
+                  {p.kind === 'OWN' && p.movedIn ? ` · covered ${formatTZS(p.movedIn)}` : ''}
+                </div>
+              </div>
+              <div className="row-actions">
+                <span className={p.balance < 0 ? 'pot-amount money-negative' : 'pot-amount'}>{money(p.balance)}</span>
+                <button type="button" className="btn btn-link" onClick={(e) => { e.stopPropagation(); setPotId(p.id); }} aria-label={`Open ${p.name}`}>
+                  Open
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className="expense-total">
+          <span>Account balance</span>
+          <span className={total < 0 ? 'money-negative' : undefined}>{money(total)}</span>
+        </div>
+      </section>
+    </>
+  );
+}

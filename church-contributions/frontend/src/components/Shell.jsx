@@ -8,12 +8,14 @@ import Members from './Members.jsx';
 import Reports from './Reports.jsx';
 import Team from './Team.jsx';
 import ContributionTypes from './ContributionTypes.jsx';
+import Money, { BalanceSummary } from './Money.jsx';
 
 const ROLE_LABELS = { OWNER: 'Treasurer', ASSISTANT: 'Assistant', MEMBER: 'Member' };
 
 const PAGES = [
   { id: 'add', label: 'Add payment', short: 'Add' },
   { id: 'dashboard', label: 'Dashboard' },
+  { id: 'money', label: 'Balance' },
   { id: 'reports', label: 'Reports' },
   { id: 'members', label: 'Members' },
   { id: 'types', label: 'Contribution types', short: 'Types' },
@@ -124,7 +126,13 @@ export default function Shell({ user, organisation, onSignOut }) {
             <RecentPayments refreshKey={refreshKey} onVoid={setVoiding} />
           </>
         )}
-        {page === 'dashboard' && <Dashboard notify={notify} onRecord={recordFor} onVoid={setVoiding} refreshKey={refreshKey} />}
+        {page === 'dashboard' && (
+          <>
+            <BalanceSummary onOpen={() => goTo('money')} refreshKey={refreshKey} />
+            <Dashboard notify={notify} onRecord={recordFor} onVoid={setVoiding} refreshKey={refreshKey} />
+          </>
+        )}
+        {page === 'money' && <Money role={user.role} notify={notify} refreshKey={refreshKey} />}
         {page === 'reports' && <Reports notify={notify} />}
         {page === 'members' && <Members notify={notify} />}
         {page === 'team' && user.role === 'OWNER' && <Team me={user} notify={notify} />}
