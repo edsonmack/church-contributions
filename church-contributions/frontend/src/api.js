@@ -144,6 +144,11 @@ export const api = {
   moveTypePayments: (id, body) => request('POST', `/contribution-types/${encodeURIComponent(id)}/move-payments`, body),
   updateContributionType: (id, body) => request('PATCH', `/contribution-types/${encodeURIComponent(id)}`, body),
 
+  memberGrid: (contributionTypeId, year) =>
+    request('GET', `/reports/grid?contributionTypeId=${encodeURIComponent(contributionTypeId)}&year=${year}`),
+  exportGrid: (contributionTypeId, year) =>
+    download(`/reports/grid/export?contributionTypeId=${encodeURIComponent(contributionTypeId)}&year=${year}`),
+
   // Money out and the account balance. A pot id is a contribution type id, or "general".
   balance: () => request('GET', '/money/balance'),
   pot: (id) => request('GET', `/money/pots/${encodeURIComponent(id)}`),

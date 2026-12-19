@@ -300,6 +300,97 @@ router.get('/summary', async (req, res, next) => {
   }
 });
 
+// ---------- Member grid: who paid what, month by month ----------
+
+// One contribution over one year: every member down the side, the 12 months across, and in each box
+// what that member paid toward it that month. A payment counts in the month it is for (its type's
+// month, or the month it was marked for), otherwise in the month it was received. Voided ones never count.
+async function memberGrid(orgId, type, year) {
+  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  const range = yearRange(year);
+  const payments = await prisma.payment.findMany({
+    where: { ...paymentsInPeriod(orgId, range, 'contribution'), contributionTypeId: type.id, voidedAt: null },
+    select: {
+      memberId: true,
+      amount: true,
+      paymentDate: true,
+      forMonth: true,
+      contributionType: { select: { startMonth: true } },
+    },
+  });
+
+  const cells = new Map(); // memberId -> { month -> amount }
+  payments.forEach((p) => {
+    const month = effectiveMonth(p, 'contribution');
+    if (!months.includes(month)) return;
+    const row = cells.get(p.memberId) || {};
+    row[month] = (row[month] || 0) + p.amount;
+    cells.set(p.memberId, row);
+  });
+
+  // Everyone active, plus anyone deactivated since who paid this year.
+  const active = await prisma.member.findMany({
+    where: { organisationId: orgId, active: true },
+    select: { id: true, name: true },
+  });
+  const activeIds = new Set(active.map((m) => m.id));
+  const extraIds = [...cells.keys()].filter((id) => !activeIds.has(id));
+  const extra = extraIds.length
+    ? await prisma.member.findMany({ where: { organisationId: orgId, id: { in: extraIds } }, select: { id: true, name: true } })
+    : [];
+
+  const members = [...active, ...extra]
+    .map((m) => {
+      const row = cells.get(m.id) || {};
+      const amounts = months.map((mo) => row[mo] || 0);
+      return { memberId: m.id, name: m.name, amounts, total: amounts.reduce((a, b) => a + b, 0) };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const monthTotals = months.map((_, i) => members.reduce((sum, m) => sum + m.amounts[i], 0));
+  const monthPayers = months.map((_, i) => members.filter((m) => m.amounts[i] > 0).length);
+  return {
+    year: String(year),
+    contributionType: { id: type.id, name: type.name },
+    months,
+    members,
+    monthTotals,
+    monthPayers,
+    total: monthTotals.reduce((a, b) => a + b, 0),
+  };
+}
+
+async function gridInput(req, res) {
+  const orgId = req.user.organisationId;
+  const year = clean(req.query.year) || todayInZone(config.timezone).slice(0, 4);
+  if (!/^\d{4}$/.test(year) || Number(year) < 2000 || Number(year) > 2100) {
+    res.status(400).json({ error: 'year must be four digits, for example 2026' });
+    return null;
+  }
+  const typeId = clean(req.query.contributionTypeId);
+  if (!typeId) {
+    res.status(400).json({ error: 'contributionTypeId is required' });
+    return null;
+  }
+  const type = await prisma.contributionType.findFirst({ where: { id: typeId, organisationId: orgId } });
+  if (!type) {
+    res.status(404).json({ error: 'Contribution type not found' });
+    return null;
+  }
+  return { orgId, year, type };
+}
+
+// GET /api/reports/grid?contributionTypeId=...&year=2026
+router.get('/grid', async (req, res, next) => {
+  try {
+    const input = await gridInput(req, res);
+    if (!input) return;
+    res.json(await memberGrid(input.orgId, input.type, input.year));
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ---------- Excel export ----------
 
 const INK = 'FF1F3A93';
@@ -669,6 +760,67 @@ router.get('/export', async (req, res, next) => {
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="contributions-${fileLabel}${byReceived ? '-received' : ''}.xlsx"`,
+      'Cache-Control': 'no-store',
+    });
+    res.send(Buffer.from(buffer));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/reports/grid/export?contributionTypeId=...&year=2026   The member grid as an Excel file to share.
+router.get('/grid/export', async (req, res, next) => {
+  try {
+    const input = await gridInput(req, res);
+    if (!input) return;
+    const grid = await memberGrid(input.orgId, input.type, input.year);
+    const org = await prisma.organisation.findUnique({ where: { id: input.orgId }, select: { name: true } });
+
+    const wb = new ExcelJS.Workbook();
+    wb.creator = org ? org.name : 'Contributions';
+    wb.created = new Date();
+    const ws = wb.addWorksheet(`${grid.contributionType.name} ${grid.year}`.slice(0, 31), {
+      views: [{ state: 'frozen', xSplit: 2, ySplit: 4 }],
+      pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    });
+    ws.addRow([org ? org.name : '']).font = { bold: true, size: 14, color: { argb: INK } };
+    ws.addRow([`${grid.contributionType.name}, ${grid.year}: amount paid by each member, month by month (TZS)`]).font = { size: 12 };
+    ws.addRow([`Prepared ${tanzaniaTime(new Date())} (Tanzania time)`]).font = { italic: true, color: { argb: 'FF666666' } };
+    const header = ws.addRow(['#', 'Member', ...grid.months.map((m) => monthName(m).slice(0, 3)), 'Total']);
+    styleHeader(header);
+    ws.getColumn(1).width = 5;
+    ws.getColumn(2).width = 28;
+    for (let c = 3; c <= 14; c += 1) ws.getColumn(c).width = 10;
+    ws.getColumn(15).width = 13;
+
+    const GREEN = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD7F0E1' } };
+    grid.members.forEach((m, i) => {
+      const row = ws.addRow([i + 1, m.name, ...m.amounts.map((a) => (a > 0 ? a : null)), m.total || null]);
+      m.amounts.forEach((a, j) => {
+        const cell = row.getCell(3 + j);
+        cell.numFmt = TZS_FORMAT;
+        cell.alignment = { horizontal: 'center' };
+        if (a > 0) cell.fill = GREEN;
+        cell.border = { top: { style: 'thin', color: { argb: 'FFC9D2E0' } }, bottom: { style: 'thin', color: { argb: 'FFC9D2E0' } } };
+      });
+      row.getCell(15).numFmt = TZS_FORMAT;
+      row.getCell(15).font = { bold: true };
+    });
+    const totals = ws.addRow(['', 'Total', ...grid.monthTotals, grid.total]);
+    totals.font = { bold: true };
+    for (let c = 3; c <= 15; c += 1) totals.getCell(c).numFmt = TZS_FORMAT;
+    ws.addRow(['', 'Members who paid', ...grid.monthPayers]).font = { italic: true };
+
+    await logAudit(prisma, req, 'REPORT_EXPORTED', 'Report', `grid-${grid.year}`, {
+      contributionTypeId: grid.contributionType.id,
+      year: grid.year,
+    });
+
+    const buffer = await wb.xlsx.writeBuffer();
+    const safe = grid.contributionType.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'contribution';
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${safe}-${grid.year}.xlsx"`,
       'Cache-Control': 'no-store',
     });
     res.send(Buffer.from(buffer));

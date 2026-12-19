@@ -1257,3 +1257,63 @@ a.btn-link {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- Member grid (ADA) ---------- */
+
+.member-grid td {
+  text-align: center;
+  min-width: 4.2rem;
+}
+
+.member-grid td.cell-paid {
+  background: var(--paid-bg);
+  color: var(--paid);
+  font-weight: 600;
+}
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  .topbar,
+  .tabs,
+  .no-print,
+  .toast-region {
+    display: none !important;
+  }
+  .print-only {
+    display: block;
+  }
+  body,
+  .workspace,
+  .member-grid-sheet {
+    background: #fff !important;
+    color: #000 !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .grid-wrap {
+    overflow: visible !important;
+  }
+  .member-grid {
+    font-size: 9pt;
+  }
+  .member-grid th,
+  .member-grid td {
+    position: static !important;
+    border: 1px solid #999 !important;
+    color: #000 !important;
+    padding: 2px 4px !important;
+  }
+  .member-grid td.cell-paid {
+    background: #cdeed9 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  @page {
+    size: landscape;
+    margin: 10mm;
+  }
+}
