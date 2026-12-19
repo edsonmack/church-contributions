@@ -144,7 +144,7 @@ function ExpensesList({ from, to, label }) {
   );
 }
 
-export default function Reports({ notify, canDownload = true, showExpenses = true }) {
+export default function Reports({ notify, canDownload = true, canWorkbook = true, showExpenses = true }) {
   const thisMonth = todayTZ().slice(0, 7);
   const thisYear = thisMonth.slice(0, 4);
   const [mode, setMode] = useState('month');
@@ -153,6 +153,7 @@ export default function Reports({ notify, canDownload = true, showExpenses = tru
   const [basis, setBasis] = useState('contribution');
   const [state, setState] = useState({ status: 'loading', data: null, error: '' });
   const [exporting, setExporting] = useState(false);
+  const [bookBusy, setBookBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
   const period = mode === 'month' ? { month } : { year };
@@ -185,6 +186,19 @@ export default function Reports({ notify, canDownload = true, showExpenses = tru
     }
   }
 
+  async function exportWorkbook() {
+    setBookBusy(true);
+    try {
+      const name = await api.membersWorkbook(reportYear);
+      notify(`Downloaded ${name}`);
+    } catch (err) {
+      notify(err.message);
+    } finally {
+      setBookBusy(false);
+    }
+  }
+
+  const reportYear = mode === 'month' ? month.slice(0, 4) : year;
   const data = state.data;
   const typeMax = data ? Math.max(0, ...data.byContributionType.map((t) => t.total)) : 0;
   const monthMax = data && data.byMonth ? Math.max(0, ...data.byMonth.map((m) => m.total)) : 0;
@@ -392,6 +406,16 @@ export default function Reports({ notify, canDownload = true, showExpenses = tru
               Has a summary and every payment{mode === 'month' ? ', plus who has paid or still owes' : ''}
               {showExpenses ? ', and the expenses' : ''}.
             </p>
+            {canWorkbook && (
+              <>
+                <Button variant="outline" className="mt-4 w-full" onClick={exportWorkbook} disabled={bookBusy}>
+                  {bookBusy ? 'Preparing…' : `Download every member for ${reportYear}`}
+                </Button>
+                <p className="m-0 mt-2 text-sm text-muted">
+                  One sheet per contribution, ADA first: each member by month with the amount they paid.
+                </p>
+              </>
+            )}
           </CardContent>
         </Card>
       )}
