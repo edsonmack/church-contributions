@@ -147,6 +147,7 @@ export const api = {
   // Money out and the account balance. A pot id is a contribution type id, or "general".
   balance: () => request('GET', '/money/balance'),
   pot: (id) => request('GET', `/money/pots/${encodeURIComponent(id)}`),
+  expenses: (from, to) => request('GET', `/money/expenses?from=${from}&to=${to}&limit=500`),
   addExpense: (body) => request('POST', '/money/expenses', body),
   voidExpense: (id, reason) => request('POST', `/money/expenses/${encodeURIComponent(id)}/void`, { reason }),
   moveMoney: (body) => request('POST', '/money/moves', body),

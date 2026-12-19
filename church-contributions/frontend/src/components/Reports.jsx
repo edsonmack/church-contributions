@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { formatNumber, formatTZS, monthLabel, shiftMonth, todayTZ } from '../format.js';
+import { formatDay, formatNumber, formatTZS, lastDayOfMonth, monthLabel, shiftMonth, todayTZ } from '../format.js';
 
 const METHODS = [
   { key: 'CASH', label: 'Cash' },
@@ -23,6 +23,71 @@ function BarRow({ label, total, count, max }) {
         {count} {count === 1 ? 'payment' : 'payments'}
       </div>
     </li>
+  );
+}
+
+// Every expense in the period, across all pots, newest first. Voided ones stay in the list, crossed out,
+// and are not counted in the total.
+function ExpensesList({ from, to, label }) {
+  const [state, setState] = useState({ status: 'loading', list: [], error: '' });
+
+  useEffect(() => {
+    let cancelled = false;
+    setState((s) => ({ ...s, status: 'loading', error: '' }));
+    api
+      .expenses(from, to)
+      .then(({ expenses }) => !cancelled && setState({ status: 'ready', list: expenses, error: '' }))
+      .catch((err) => !cancelled && setState({ status: 'error', list: [], error: err.message }));
+    return () => {
+      cancelled = true;
+    };
+  }, [from, to]);
+
+  const live = state.list.filter((e) => !e.voidedAt);
+  const total = live.reduce((sum, e) => sum + e.amount, 0);
+  const byPot = new Map();
+  live.forEach((e) => byPot.set(e.pot.name, (byPot.get(e.pot.name) || 0) + e.amount));
+
+  return (
+    <section className="ledger" aria-labelledby="exp-list-title">
+      <h2 id="exp-list-title">Expenses</h2>
+      {state.status === 'loading' && state.list.length === 0 && <p className="muted">Loading…</p>}
+      {state.status === 'error' && <p className="error">{state.error}</p>}
+      {state.status === 'ready' && state.list.length === 0 && <p className="muted">No expenses in {label}.</p>}
+      {state.list.length > 0 && (
+        <>
+          <ul className="rows">
+            {state.list.map((e) => (
+              <li key={e.id} className={e.voidedAt ? 'row is-void' : 'row'}>
+                <div className="row-body">
+                  <div className="row-name">{e.note}</div>
+                  <div className="row-line">
+                    {formatDay(e.expenseDate)} · {e.pot.name}
+                    {e.recordedBy ? ` · by ${e.recordedBy.name}` : ''}
+                  </div>
+                  {e.voidedAt && <div className="row-line">Voided: {e.voidReason}</div>}
+                </div>
+                <div className="row-actions">
+                  <span className="pot-amount">{formatTZS(e.amount)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {byPot.size > 1 &&
+            [...byPot.entries()].map(([name, amount]) => (
+              <div key={name} className="expense-subtotal">
+                <span>{name}</span>
+                <span>{formatTZS(amount)}</span>
+              </div>
+            ))}
+          <div className="expense-total">
+            <span>Total spent in {label}</span>
+            <span>{formatTZS(total)}</span>
+          </div>
+          {state.list.length >= 500 && <p className="hint">Showing the latest 500. The Excel file has them all.</p>}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -270,6 +335,12 @@ export default function Reports({ notify }) {
           )}
         </section>
       )}
+
+      <ExpensesList
+        from={mode === 'month' ? `${month}-01` : `${year}-01-01`}
+        to={mode === 'month' ? lastDayOfMonth(month) : `${year}-12-31`}
+        label={label}
+      />
     </>
   );
 }
