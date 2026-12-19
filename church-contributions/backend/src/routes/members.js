@@ -10,7 +10,7 @@ const router = express.Router();
 // Both the treasurer and the assistant can manage members.
 router.use(requireAuth, requireRole('OWNER', 'ASSISTANT'));
 
-const FIELDS = { id: true, memberNumber: true, name: true, phone: true, active: true, createdAt: true };
+const FIELDS = { id: true, memberNumber: true, leaderRank: true, name: true, phone: true, active: true, createdAt: true };
 const MAX_NUMBER = 999999;
 
 // The next free member number in this group: one more than the highest so far.
@@ -238,6 +238,12 @@ router.patch('/:id', async (req, res, next) => {
       if (!parsed.ok) errors.push('Member number must be a whole number, 1 or more');
       else data.memberNumber = parsed.value;
     }
+    if (body.leaderRank !== undefined) {
+      if (body.leaderRank === null || body.leaderRank === '') data.leaderRank = null;
+      else if (Number.isInteger(Number(body.leaderRank)) && Number(body.leaderRank) >= 1 && Number(body.leaderRank) <= 6) {
+        data.leaderRank = Number(body.leaderRank);
+      } else errors.push('Leader position must be 1 to 6, or empty');
+    }
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
     if (Object.keys(data).length === 0) {
       return res.status(400).json({ error: 'Nothing to change' });
@@ -276,6 +282,13 @@ router.patch('/:id', async (req, res, next) => {
     }
 
     const member = await prisma.$transaction(async (tx) => {
+      // Each leader position belongs to one member: giving it to this member takes it from anyone else.
+      if (data.leaderRank) {
+        await tx.member.updateMany({
+          where: { organisationId: req.user.organisationId, leaderRank: data.leaderRank, id: { not: target.id } },
+          data: { leaderRank: null },
+        });
+      }
       const updated = await tx.member.update({
         where: { id: target.id },
         data,
@@ -292,7 +305,7 @@ router.patch('/:id', async (req, res, next) => {
 });
 
 function pickFields(m) {
-  return { id: m.id, memberNumber: m.memberNumber, name: m.name, phone: m.phone, active: m.active, createdAt: m.createdAt };
+  return { id: m.id, memberNumber: m.memberNumber, leaderRank: m.leaderRank, name: m.name, phone: m.phone, active: m.active, createdAt: m.createdAt };
 }
 
 module.exports = router;

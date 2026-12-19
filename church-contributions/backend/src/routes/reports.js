@@ -83,7 +83,7 @@ async function monthlyStatus(orgId, type, askedMonth, basis) {
   payments.forEach((p) => paidBy.set(p.memberId, (paidBy.get(p.memberId) || 0) + p.amount));
 
   // Everyone active is expected to pay. Someone deactivated since still appears if they paid.
-  const memberSelect = { id: true, name: true, phone: true };
+  const memberSelect = { id: true, name: true, phone: true, leaderRank: true };
   const active = await prisma.member.findMany({
     where: { organisationId: orgId, active: true },
     select: memberSelect,
@@ -105,6 +105,7 @@ async function monthlyStatus(orgId, type, askedMonth, basis) {
       memberId: m.id,
       name: m.name,
       phone: m.phone,
+      leaderRank: m.leaderRank,
       paid,
       owing: Math.max(expected - paid, 0),
       status,
