@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { copyText } from '../clipboard.js';
 import { formatDay, formatTZS, lastDayOfMonth, monthLabel, shiftMonth, todayTZ } from '../format.js';
 import { pickDefaultType, saveLastType } from '../prefs.js';
+import { niceName } from '../names.js';
 
 const GROUPS = [
   { status: 'UNPAID', title: 'Not paid' },
@@ -14,23 +14,6 @@ function detail(m) {
   if (m.status === 'PAID') return `Paid ${formatTZS(m.paid)}`;
   if (m.status === 'PARTIAL') return `Paid ${formatTZS(m.paid)}, owes ${formatTZS(m.owing)}`;
   return `Owes ${formatTZS(m.owing)}`;
-}
-
-// A plain-text list to paste into WhatsApp or a message.
-function reminderText(report) {
-  const { contributionType: type, members } = report;
-  const lines = [`${type.name}, ${monthLabel(report.month)} (${formatTZS(type.defaultAmount)} each)`];
-  const unpaid = members.filter((m) => m.status === 'UNPAID');
-  const part = members.filter((m) => m.status === 'PARTIAL');
-  if (unpaid.length) {
-    lines.push('', 'Not paid:');
-    unpaid.forEach((m) => lines.push(`- ${m.name}`));
-  }
-  if (part.length) {
-    lines.push('', 'Part paid:');
-    part.forEach((m) => lines.push(`- ${m.name}, still owes ${formatTZS(m.owing)}`));
-  }
-  return lines.join('\n');
 }
 
 // The payments that make up one person's total for the month shown on the dashboard.
@@ -136,11 +119,6 @@ export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0 }) 
     saveLastType(id);
   }
 
-  async function copyReminder() {
-    const ok = await copyText(reminderText(report.data));
-    notify(ok ? 'List copied. You can paste it into a message.' : 'Could not copy the list.');
-  }
-
   function record(m) {
     const tied = (types.list.find((x) => x.id === typeId) || {}).startMonth || null;
     onRecord({
@@ -185,53 +163,41 @@ export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0 }) 
   const shownMonth = tied || month;
 
   const data = report.data;
-  const t = data ? data.totals : null;
-  const extra = t ? Math.max(t.collected - (t.expected - t.outstanding), 0) : 0;
-  const percent = t && t.expected ? Math.min(100, Math.round(((t.collected - extra) / t.expected) * 100)) : 0;
 
   return (
     <>
-      <section className="sheet" aria-labelledby="dash-title">
-        <h2 id="dash-title">Dashboard</h2>
+      <section className="ledger" aria-labelledby="status-title">
+        <h2 id="status-title">Payment status</h2>
 
-        <div className="field">
-          <label htmlFor="dash-type">Contribution</label>
-          <select id="dash-type" value={typeId} onChange={(e) => changeType(e.target.value)}>
+        <div className="status-controls">
+          <label className="visually-hidden" htmlFor="dash-type">Contribution</label>
+          <select id="dash-type" className="status-type" value={typeId} onChange={(e) => changeType(e.target.value)}>
             {types.list.map((x) => (
               <option key={x.id} value={x.id}>
-                {x.name} ({formatTZS(x.defaultAmount)})
+                {niceName(x.name)} ({formatTZS(x.defaultAmount)})
               </option>
             ))}
           </select>
+          {tied ? (
+            <span className="mini-month-label">{monthLabel(tied)}</span>
+          ) : (
+            <div className="mini-month">
+              <button type="button" className="icon-btn" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">
+                ‹
+              </button>
+              <span className="mini-month-label" aria-live="polite">{monthLabel(shownMonth)}</span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setMonth(shiftMonth(month, 1))}
+                disabled={month >= thisMonth}
+                aria-label="Next month"
+              >
+                ›
+              </button>
+            </div>
+          )}
         </div>
-
-        {tied ? (
-          <div className="month-fixed">
-            <div className="month-label" aria-live="polite">{monthLabel(tied)}</div>
-            <p className="hint">This contribution is for {monthLabel(tied)}. Payments count for it whenever they were received.</p>
-          </div>
-        ) : (
-          <div className="month-nav">
-            <button
-              type="button"
-              className="btn btn-quiet"
-              onClick={() => setMonth(shiftMonth(month, -1))}
-              aria-label="Previous month"
-            >
-              Previous
-            </button>
-            <div className="month-label" aria-live="polite">{monthLabel(shownMonth)}</div>
-            <button
-              type="button"
-              className="btn btn-quiet"
-              onClick={() => setMonth(shiftMonth(month, 1))}
-              disabled={month >= thisMonth}
-              aria-label="Next month"
-            >
-              Next
-            </button>
-          </div>
-        )}
 
         {report.status === 'error' && (
           <>
@@ -241,49 +207,6 @@ export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0 }) 
             </button>
           </>
         )}
-
-        {t && (
-          <div className={report.status === 'loading' ? 'tally is-loading' : 'tally'}>
-            <div className="meter" role="img" aria-label={`${percent}% of the expected amount collected`}>
-              <span style={{ width: `${percent}%` }} />
-            </div>
-            <p className="meter-text">{percent}% of the expected amount collected</p>
-
-            <dl className="tally-lines">
-              <div>
-                <dt>Expected</dt>
-                <dd>{formatTZS(t.expected)}</dd>
-              </div>
-              <div>
-                <dt>Collected</dt>
-                <dd>{formatTZS(t.collected)}</dd>
-              </div>
-              <div className="is-total">
-                <dt>Still owing</dt>
-                <dd>{formatTZS(t.outstanding)}</dd>
-              </div>
-            </dl>
-            {extra > 0 && (
-              <p className="hint">Collected includes {formatTZS(extra)} paid above the usual amount.</p>
-            )}
-
-            <div className="counts">
-              <span className="chip chip-paid">{t.paidCount} paid</span>
-              <span className="chip chip-partial">{t.partialCount} part paid</span>
-              <span className="chip chip-unpaid">{t.unpaidCount} not paid</span>
-            </div>
-
-            {t.unpaidCount + t.partialCount > 0 && (
-              <button type="button" className="btn btn-quiet btn-block" onClick={copyReminder}>
-                Copy list of who still owes
-              </button>
-            )}
-          </div>
-        )}
-      </section>
-
-      <section className="ledger" aria-labelledby="status-title">
-        <h2 id="status-title">Payment status</h2>
 
         {report.status === 'loading' && !data && <p className="muted">Loading…</p>}
         {data && data.members.length === 0 && (
