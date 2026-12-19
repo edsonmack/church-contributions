@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { niceName } from '../names.js';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatDay, formatNumber, formatTZS, lastDayOfMonth, monthLabel, shiftMonth, todayTZ } from '../format.js';
 
 // Money that came in during one month: the total, a line per contribution type and the latest payments.
@@ -45,85 +47,98 @@ export default function Incoming({ refreshKey = 0 }) {
   const latest = payments.slice(0, 5);
 
   return (
-    <section className="sheet incoming-sheet" aria-labelledby="incoming-title">
-      <div className="incoming-head">
-        <h2 id="incoming-title">Money in</h2>
-        <div className="mini-month">
-          <button type="button" className="icon-btn" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">
-            ‹
-          </button>
-          <span className="mini-month-label" aria-live="polite">{monthLabel(month)}</span>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => setMonth(shiftMonth(month, 1))}
-            disabled={month >= thisMonth}
-            aria-label="Next month"
-          >
-            ›
-          </button>
-        </div>
-      </div>
+    <Card aria-labelledby="incoming-title">
+      <CardHeader>
+        <CardTitle id="incoming-title">Money in</CardTitle>
+        <MonthSwitch
+          label={monthLabel(month)}
+          onPrev={() => setMonth(shiftMonth(month, -1))}
+          onNext={() => setMonth(shiftMonth(month, 1))}
+          nextDisabled={month >= thisMonth}
+        />
+      </CardHeader>
 
       {state.status === 'error' && (
-        <>
-          <p className="error">{state.error}</p>
-          <button type="button" className="btn btn-primary" onClick={() => setReloadKey((n) => n + 1)}>
-            Try again
-          </button>
-        </>
+        <CardContent>
+          <p className="text-void">{state.error}</p>
+          <Button onClick={() => setReloadKey((n) => n + 1)}>Try again</Button>
+        </CardContent>
       )}
 
       {state.status !== 'error' && (
-        <div className={state.status === 'loading' ? 'incoming is-loading' : 'incoming'}>
-          <div className="incoming-total">
-            <Amount n={total} />
+        <CardContent className={state.status === 'loading' ? 'opacity-60' : undefined}>
+          <div className="rounded-xl bg-desk px-4 py-3">
+            <div className="text-3xl font-bold leading-tight text-fg">
+              <Amount n={total} />
+            </div>
+            <p className="m-0 mt-1 text-sm text-muted">{plural(payments.length)} this month</p>
           </div>
-          <p className="incoming-sub">{plural(payments.length)}</p>
 
           {types.length > 0 && (
-            <ul className="in-rows" aria-label="Money in by contribution">
+            <ul className="m-0 mt-3 list-none p-0" aria-label="Money in by contribution">
               {types.map((t) => (
-                <li key={t.name} className="in-row">
-                  <div className="in-main">
-                    <div className="in-name">{niceName(t.name)}</div>
-                    <div className="in-meta">{plural(t.count)}</div>
-                  </div>
-                  <Amount n={t.amount} />
-                </li>
+                <Row key={t.name} title={niceName(t.name)} sub={plural(t.count)} amount={t.amount} clamp />
               ))}
             </ul>
           )}
 
           {latest.length > 0 && (
             <>
-              <h3 className="in-heading">Latest payments</h3>
-              <ul className="in-rows" aria-label="Latest payments">
+              <h3 className="m-0 mt-5 text-sm font-bold uppercase tracking-wider text-muted">Latest payments</h3>
+              <ul className="m-0 mt-1 list-none p-0" aria-label="Latest payments">
                 {latest.map((p) => (
-                  <li key={p.id} className="in-row">
-                    <div className="in-main">
-                      <div className="in-name is-person">{niceName(p.member.name)}</div>
-                      <div className="in-meta">
-                        {niceName(p.contributionType.name)} · {formatDay(p.paymentDate)}
-                      </div>
-                    </div>
-                    <Amount n={p.amount} />
-                  </li>
+                  <Row
+                    key={p.id}
+                    title={niceName(p.member.name)}
+                    sub={`${niceName(p.contributionType.name)} · ${formatDay(p.paymentDate)}`}
+                    amount={p.amount}
+                  />
                 ))}
               </ul>
             </>
           )}
-        </div>
+        </CardContent>
       )}
-    </section>
+    </Card>
+  );
+}
+
+function Row({ title, sub, amount, clamp = false }) {
+  return (
+    <li className="flex items-center justify-between gap-3 border-t border-rule-soft py-2.5 first:border-t-0">
+      <div className="min-w-0 flex-1">
+        <div className={clamp ? 'line-clamp-2 font-semibold text-fg' : 'truncate font-semibold text-fg'}>{title}</div>
+        <div className="truncate text-sm text-muted">{sub}</div>
+      </div>
+      <span className="shrink-0 font-bold tabular-nums text-fg">
+        <Amount n={amount} />
+      </span>
+    </li>
+  );
+}
+
+// Small ‹ month › control, shared with Payment status.
+export function MonthSwitch({ label, onPrev, onNext, nextDisabled }) {
+  return (
+    <div className="flex items-center gap-1 whitespace-nowrap">
+      <Button variant="outline" size="icon" onClick={onPrev} aria-label="Previous month">
+        ‹
+      </Button>
+      <span className="min-w-[7.5em] text-center text-[0.95rem] font-bold text-fg" aria-live="polite">
+        {label}
+      </span>
+      <Button variant="outline" size="icon" onClick={onNext} disabled={nextDisabled} aria-label="Next month">
+        ›
+      </Button>
+    </div>
   );
 }
 
 // An amount with a small currency label, kept on one line.
 function Amount({ n }) {
   return (
-    <span className="in-amount" aria-label={formatTZS(n)}>
-      <span className="in-cur">TZS</span> {formatNumber(n)}
+    <span className="whitespace-nowrap tabular-nums" aria-label={formatTZS(n)}>
+      <span className="text-[0.7em] font-semibold tracking-wide text-muted">TZS</span> {formatNumber(n)}
     </span>
   );
 }

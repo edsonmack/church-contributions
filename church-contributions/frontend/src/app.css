@@ -1,0 +1,30 @@
+/* The older hand-written styles sit in their own layer, so Tailwind classes on restyled screens win
+   over them. Screens not restyled yet look exactly as before. */
+@layer legacy, theme, base, components, utilities;
+@import './styles.css' layer(legacy);
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+/* Tailwind colours use the app's own colour settings, so light and dark (navy) both follow them. */
+@theme inline {
+  --color-ink: var(--ink);
+  --color-on-ink: var(--on-ink);
+  --color-desk: var(--desk);
+  --color-paper: var(--paper);
+  --color-fg: var(--text);
+  --color-muted: var(--muted);
+  --color-rule: var(--rule);
+  --color-rule-soft: var(--rule-soft);
+  --color-field: var(--field);
+  --color-field-border: var(--field-border);
+  --color-paid: var(--paid);
+  --color-paid-bg: var(--paid-bg);
+  --color-partial: var(--partial);
+  --color-partial-bg: var(--partial-bg);
+  --color-unpaid: var(--unpaid);
+  --color-unpaid-bg: var(--unpaid-bg);
+  --color-void: var(--void);
+  --color-void-bg: var(--void-bg);
+  --color-focus: var(--focus);
+  --font-sans: 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}

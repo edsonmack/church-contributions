@@ -3,11 +3,15 @@ import { api } from '../api.js';
 import { formatDay, formatTZS, lastDayOfMonth, monthLabel, shiftMonth, todayTZ } from '../format.js';
 import { pickDefaultType, saveLastType } from '../prefs.js';
 import { niceName } from '../names.js';
+import { MonthSwitch } from './Incoming.jsx';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
 
 const GROUPS = [
-  { status: 'UNPAID', title: 'Not paid' },
-  { status: 'PARTIAL', title: 'Part paid' },
-  { status: 'PAID', title: 'Paid' },
+  { status: 'UNPAID', title: 'Not paid', badge: 'bg-unpaid-bg text-unpaid' },
+  { status: 'PARTIAL', title: 'Part paid', badge: 'bg-partial-bg text-partial' },
+  { status: 'PAID', title: 'Paid', badge: 'bg-paid-bg text-paid' },
 ];
 
 function detail(m) {
@@ -165,52 +169,46 @@ export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0 }) 
   const data = report.data;
 
   return (
-    <>
-      <section className="ledger" aria-labelledby="status-title">
-        <h2 id="status-title">Payment status</h2>
+    <Card aria-labelledby="status-title">
+      <CardHeader>
+        <CardTitle id="status-title">Payment status</CardTitle>
+        {tied ? (
+          <span className="text-[0.95rem] font-bold text-fg">{monthLabel(tied)}</span>
+        ) : (
+          <MonthSwitch
+            label={monthLabel(shownMonth)}
+            onPrev={() => setMonth(shiftMonth(month, -1))}
+            onNext={() => setMonth(shiftMonth(month, 1))}
+            nextDisabled={month >= thisMonth}
+          />
+        )}
+      </CardHeader>
 
-        <div className="status-controls">
-          <label className="visually-hidden" htmlFor="dash-type">Contribution</label>
-          <select id="dash-type" className="status-type" value={typeId} onChange={(e) => changeType(e.target.value)}>
-            {types.list.map((x) => (
-              <option key={x.id} value={x.id}>
-                {niceName(x.name)} ({formatTZS(x.defaultAmount)})
-              </option>
-            ))}
-          </select>
-          {tied ? (
-            <span className="mini-month-label">{monthLabel(tied)}</span>
-          ) : (
-            <div className="mini-month">
-              <button type="button" className="icon-btn" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">
-                ‹
-              </button>
-              <span className="mini-month-label" aria-live="polite">{monthLabel(shownMonth)}</span>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => setMonth(shiftMonth(month, 1))}
-                disabled={month >= thisMonth}
-                aria-label="Next month"
-              >
-                ›
-              </button>
-            </div>
-          )}
-        </div>
+      <CardContent>
+        <label className="visually-hidden" htmlFor="dash-type">Contribution</label>
+        <select
+          id="dash-type"
+          value={typeId}
+          onChange={(e) => changeType(e.target.value)}
+          className="h-11 w-full rounded-xl border border-field-border bg-field px-3 text-base text-fg"
+        >
+          {types.list.map((x) => (
+            <option key={x.id} value={x.id}>
+              {niceName(x.name)} ({formatTZS(x.defaultAmount)})
+            </option>
+          ))}
+        </select>
 
         {report.status === 'error' && (
-          <>
-            <p className="error">{report.error}</p>
-            <button type="button" className="btn btn-primary" onClick={() => setReloadKey((n) => n + 1)}>
-              Try again
-            </button>
-          </>
+          <div className="mt-3">
+            <p className="text-void">{report.error}</p>
+            <Button onClick={() => setReloadKey((n) => n + 1)}>Try again</Button>
+          </div>
         )}
 
-        {report.status === 'loading' && !data && <p className="muted">Loading…</p>}
+        {report.status === 'loading' && !data && <p className="mt-3 text-muted">Loading…</p>}
         {data && data.members.length === 0 && (
-          <p className="muted">There are no active members yet. Add them on the Members tab.</p>
+          <p className="mt-3 text-muted">There are no active members yet. Add them from Members in the menu.</p>
         )}
 
         {data &&
@@ -218,63 +216,68 @@ export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0 }) 
             const rows = data.members.filter((m) => m.status === g.status);
             if (rows.length === 0) return null;
             return (
-              <div key={g.status}>
-                <h3 className="group-title">
-                  {g.title} ({rows.length})
+              <div key={g.status} className={report.status === 'loading' ? 'mt-4 opacity-60' : 'mt-4'}>
+                <h3 className="m-0 flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-muted">
+                  {g.title}
+                  <span className={cn('rounded-full px-2 py-0.5 text-xs normal-case tracking-normal', g.badge)}>
+                    {rows.length}
+                  </span>
                 </h3>
-                <ul className="rows">
+                <ul className="m-0 mt-1 list-none p-0">
                   {rows.map((m) => (
-                    <li key={m.memberId} className="row">
-                      <div className="row-body">
-                        <div className="row-name">{m.name}</div>
-                        <div className="row-line">{detail(m)}</div>
-                        {m.phone && <div className="row-line">{m.phone}</div>}
-                        {openMember === m.memberId && m.paid > 0 && (
-                          <PaymentsOf
-                            member={m}
-                            typeId={typeId}
-                            month={shownMonth}
-                            tied={Boolean(tied)}
-                            refreshKey={refreshKey}
-                            onVoid={onVoid}
-                          />
-                        )}
+                    <li key={m.memberId} className="border-t border-rule-soft py-2.5 first:border-t-0">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-semibold text-fg">{niceName(m.name)}</div>
+                          <div className="truncate text-sm text-muted">{detail(m)}</div>
+                          {m.phone && <div className="truncate text-sm text-muted">{m.phone}</div>}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {m.status !== 'PAID' && m.phone && (
+                            <Button asChild variant="ghost" size="sm">
+                              <a href={`tel:${m.phone}`} aria-label={`Call ${m.name}`}>Call</a>
+                            </Button>
+                          )}
+                          {m.paid > 0 && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-expanded={openMember === m.memberId}
+                              onClick={() => setOpenMember(openMember === m.memberId ? null : m.memberId)}
+                              aria-label={`${openMember === m.memberId ? 'Hide' : 'Show'} payments from ${m.name}`}
+                            >
+                              {openMember === m.memberId ? 'Hide' : 'Payments'}
+                            </Button>
+                          )}
+                          {m.owing > 0 && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => record(m)}
+                              aria-label={`Add payment for ${m.name}`}
+                            >
+                              Add
+                            </Button>
+                          )}
+                        </div>
                       </div>
-                      <div className="row-actions">
-                        {m.status !== 'PAID' && m.phone && (
-                          <a className="btn btn-link" href={`tel:${m.phone}`} aria-label={`Call ${m.name}`}>
-                            Call
-                          </a>
-                        )}
-                        {m.paid > 0 && (
-                          <button
-                            type="button"
-                            className="btn btn-link"
-                            aria-expanded={openMember === m.memberId}
-                            onClick={() => setOpenMember(openMember === m.memberId ? null : m.memberId)}
-                            aria-label={`${openMember === m.memberId ? 'Hide' : 'Show'} payments from ${m.name}`}
-                          >
-                            {openMember === m.memberId ? 'Hide' : 'Payments'}
-                          </button>
-                        )}
-                        {m.owing > 0 && (
-                          <button
-                            type="button"
-                            className="btn btn-link"
-                            onClick={() => record(m)}
-                            aria-label={`Add payment for ${m.name}`}
-                          >
-                            Add payment
-                          </button>
-                        )}
-                      </div>
+                      {openMember === m.memberId && m.paid > 0 && (
+                        <PaymentsOf
+                          member={m}
+                          typeId={typeId}
+                          month={shownMonth}
+                          tied={Boolean(tied)}
+                          refreshKey={refreshKey}
+                          onVoid={onVoid}
+                        />
+                      )}
                     </li>
                   ))}
                 </ul>
               </div>
             );
           })}
-      </section>
-    </>
+      </CardContent>
+    </Card>
   );
 }
