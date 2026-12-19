@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
+import { niceName } from '../names.js';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
 import { formatDay, formatNumber, formatTZS, lastDayOfMonth, monthLabel, shiftMonth, todayTZ } from '../format.js';
 
 const METHODS = [
@@ -11,19 +15,54 @@ const METHODS = [
 function BarRow({ label, total, count, max }) {
   const width = max > 0 ? Math.round((total / max) * 100) : 0;
   return (
-    <li className="bar-row">
-      <div className="bar-head">
-        <span className="bar-label">{label}</span>
-        <span className="bar-amount">{formatTZS(total)}</span>
+    <li className="border-t border-rule-soft py-2.5 first:border-t-0">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="line-clamp-2 min-w-0 flex-1 font-semibold text-fg">{label}</span>
+        <Money n={total} />
       </div>
-      <div className="bar-track" aria-hidden="true">
-        <span style={{ width: `${width}%` }} />
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-rule-soft" aria-hidden="true">
+        <div className="h-full rounded-full bg-ink" style={{ width: `${width}%` }} />
       </div>
-      <div className="bar-count">
+      <div className="mt-1 text-sm text-muted">
         {count} {count === 1 ? 'payment' : 'payments'}
       </div>
     </li>
   );
+}
+
+// An amount with a small currency label, kept on one line.
+function Money({ n, className }) {
+  return (
+    <span className={cn('shrink-0 whitespace-nowrap font-bold tabular-nums text-fg', className)} aria-label={formatTZS(n)}>
+      <span className="text-[0.7em] font-semibold tracking-wide text-muted">TZS</span> {formatNumber(n)}
+    </span>
+  );
+}
+
+// Two or more choices side by side, one picked.
+function Segmented({ label, options, value, onChange }) {
+  return (
+    <div role="group" aria-label={label} className="flex gap-1 rounded-xl border border-rule-soft bg-desk p-1">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            'min-h-9 flex-1 cursor-pointer rounded-lg border-0 px-2 text-sm font-semibold transition-colors',
+            value === o.value ? 'bg-ink text-on-ink' : 'bg-transparent text-muted hover:text-fg'
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SectionTitle({ children }) {
+  return <h3 className="m-0 mb-1 mt-5 text-sm font-bold uppercase tracking-wider text-muted first:mt-0">{children}</h3>;
 }
 
 // Every expense in the period, across all pots, newest first. Voided ones stay in the list, crossed out,
@@ -49,45 +88,59 @@ function ExpensesList({ from, to, label }) {
   live.forEach((e) => byPot.set(e.pot.name, (byPot.get(e.pot.name) || 0) + e.amount));
 
   return (
-    <section className="ledger" aria-labelledby="exp-list-title">
-      <h2 id="exp-list-title">Expenses</h2>
-      {state.status === 'loading' && state.list.length === 0 && <p className="muted">Loading…</p>}
-      {state.status === 'error' && <p className="error">{state.error}</p>}
-      {state.status === 'ready' && state.list.length === 0 && <p className="muted">No expenses in {label}.</p>}
-      {state.list.length > 0 && (
-        <>
-          <ul className="rows">
-            {state.list.map((e) => (
-              <li key={e.id} className={e.voidedAt ? 'row is-void' : 'row'}>
-                <div className="row-body">
-                  <div className="row-name">{e.note}</div>
-                  <div className="row-line">
-                    {formatDay(e.expenseDate)} · {e.pot.name}
-                    {e.recordedBy ? ` · by ${e.recordedBy.name}` : ''}
+    <Card aria-labelledby="exp-list-title">
+      <CardHeader>
+        <CardTitle id="exp-list-title">Expenses</CardTitle>
+        {state.list.length > 0 && <Money n={total} />}
+      </CardHeader>
+      <CardContent>
+        {state.status === 'loading' && state.list.length === 0 && <p className="text-muted">Loading…</p>}
+        {state.status === 'error' && <p className="text-void">{state.error}</p>}
+        {state.status === 'ready' && state.list.length === 0 && <p className="text-muted">No expenses in {label}.</p>}
+        {state.list.length > 0 && (
+          <>
+            <ul className="m-0 list-none p-0">
+              {state.list.map((e) => (
+                <li
+                  key={e.id}
+                  className={cn(
+                    'flex items-center justify-between gap-3 border-t border-rule-soft py-2.5 first:border-t-0',
+                    e.voidedAt && 'opacity-60'
+                  )}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className={cn('line-clamp-2 font-semibold text-fg', e.voidedAt && 'line-through')}>{e.note}</div>
+                    <div className="truncate text-sm text-muted">
+                      {formatDay(e.expenseDate)} · {niceName(e.pot.name)}
+                      {e.recordedBy ? ` · by ${e.recordedBy.name}` : ''}
+                    </div>
+                    {e.voidedAt && <div className="truncate text-sm text-void">Voided: {e.voidReason}</div>}
                   </div>
-                  {e.voidedAt && <div className="row-line">Voided: {e.voidReason}</div>}
-                </div>
-                <div className="row-actions">
-                  <span className="pot-amount">{formatTZS(e.amount)}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-          {byPot.size > 1 &&
-            [...byPot.entries()].map(([name, amount]) => (
-              <div key={name} className="expense-subtotal">
-                <span>{name}</span>
-                <span>{formatTZS(amount)}</span>
+                  <Money n={e.amount} className={e.voidedAt ? 'line-through' : undefined} />
+                </li>
+              ))}
+            </ul>
+            {byPot.size > 1 && (
+              <div className="mt-3 rounded-xl bg-desk px-3 py-2">
+                {[...byPot.entries()].map(([name, amount]) => (
+                  <div key={name} className="flex justify-between gap-3 py-1 text-sm">
+                    <span className="min-w-0 truncate text-muted">{niceName(name)}</span>
+                    <Money n={amount} />
+                  </div>
+                ))}
               </div>
-            ))}
-          <div className="expense-total">
-            <span>Total spent in {label}</span>
-            <span>{formatTZS(total)}</span>
-          </div>
-          {state.list.length >= 500 && <p className="hint">Showing the latest 500. The Excel file has them all.</p>}
-        </>
-      )}
-    </section>
+            )}
+            <div className="mt-3 flex justify-between gap-3 border-t-2 border-ink pt-2 font-bold">
+              <span>Total spent</span>
+              <Money n={total} />
+            </div>
+            {state.list.length >= 500 && (
+              <p className="mt-2 text-sm text-muted">Showing the latest 500. The Excel file has them all.</p>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -145,206 +198,203 @@ export default function Reports({ notify, canDownload = true, showExpenses = tru
     else setYear(String(Number(year) + delta));
   }
 
+  const methodMax = data ? Math.max(data.byMethod.CASH.total, data.byMethod.MOBILE_MONEY.total) : 0;
+
   return (
     <>
-      <section className="sheet" aria-labelledby="rep-title">
-        <h2 id="rep-title">Reports</h2>
-
-        <fieldset className="field">
-          <legend>Show</legend>
-          <div className="segmented">
-            <label>
-              <input type="radio" name="mode" checked={mode === 'month'} onChange={() => setMode('month')} />
-              <span>One month</span>
-            </label>
-            <label>
-              <input type="radio" name="mode" checked={mode === 'year'} onChange={() => setMode('year')} />
-              <span>Whole year</span>
-            </label>
+      <Card aria-labelledby="rep-title">
+        <CardHeader>
+          <CardTitle id="rep-title">Reports</CardTitle>
+          <div className="flex items-center gap-1 whitespace-nowrap">
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={() => step(-1)}
+              aria-label={mode === 'month' ? 'Previous month' : 'Previous year'}
+            >
+              ‹
+            </Button>
+            <span className="min-w-[7.5em] text-center text-[0.95rem] font-bold text-fg" aria-live="polite">
+              {label}
+            </span>
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={() => step(1)}
+              disabled={atLatest}
+              aria-label={mode === 'month' ? 'Next month' : 'Next year'}
+            >
+              ›
+            </Button>
           </div>
-        </fieldset>
-
-        <div className="month-nav">
-          <button
-            type="button"
-            className="btn btn-quiet"
-            onClick={() => step(-1)}
-            aria-label={mode === 'month' ? 'Previous month' : 'Previous year'}
-          >
-            Previous
-          </button>
-          <div className="month-label" aria-live="polite">{label}</div>
-          <button
-            type="button"
-            className="btn btn-quiet"
-            onClick={() => step(1)}
-            disabled={atLatest}
-            aria-label={mode === 'month' ? 'Next month' : 'Next year'}
-          >
-            Next
-          </button>
-        </div>
-
-        <fieldset className="field">
-          <legend>Count money by</legend>
-          <div className="segmented">
-            <label>
-              <input
-                type="radio"
-                name="basis"
-                checked={basis === 'contribution'}
-                onChange={() => setBasis('contribution')}
-              />
-              <span>Contribution month</span>
-            </label>
-            <label>
-              <input type="radio" name="basis" checked={basis === 'received'} onChange={() => setBasis('received')} />
-              <span>Date received</span>
-            </label>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Segmented
+            label="Show"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'month', label: 'One month' },
+              { value: 'year', label: 'Whole year' },
+            ]}
+          />
+          <div>
+            <div className="mb-1 text-sm font-semibold text-muted">Count money by</div>
+            <Segmented
+              label="Count money by"
+              value={basis}
+              onChange={setBasis}
+              options={[
+                { value: 'contribution', label: 'Contribution month' },
+                { value: 'received', label: 'Date received' },
+              ]}
+            />
+            <p className="m-0 mt-1.5 text-sm text-muted">
+              {basis === 'received'
+                ? 'Each payment counts in the month the money was received.'
+                : 'Each payment counts in the month it is for, even if it arrived later.'}
+            </p>
           </div>
-        </fieldset>
+        </CardContent>
+      </Card>
 
-        <p className="hint">
-          {basis === 'received'
-            ? 'Every payment counts in the month the money was received, whatever month the contribution is for.'
-            : 'Each contribution counts in the month it is for, even if the money arrived later. A contribution with no month counts by the date it was received.'}
-        </p>
+      {state.status === 'error' && (
+        <Card>
+          <p className="text-void">{state.error}</p>
+          <Button onClick={() => setReloadKey((n) => n + 1)}>Try again</Button>
+        </Card>
+      )}
 
-        {state.status === 'error' && (
-          <>
-            <p className="error">{state.error}</p>
-            <button type="button" className="btn btn-primary" onClick={() => setReloadKey((n) => n + 1)}>
-              Try again
-            </button>
-          </>
-        )}
-
-        {data && (
-          <div className={state.status === 'loading' ? 'tally is-loading' : 'tally'}>
-            <dl className="tally-lines">
-              <div className="is-total">
-                <dt>Total collected</dt>
-                <dd>{formatTZS(data.totalCollected)}</dd>
+      {data && (
+        <Card aria-labelledby="sum-title" className={state.status === 'loading' ? 'opacity-60' : undefined}>
+          <CardTitle id="sum-title">Summary</CardTitle>
+          <CardContent>
+            <div className="rounded-xl bg-desk px-4 py-3">
+              <div className="text-3xl font-bold leading-tight">
+                <Money n={data.totalCollected} />
               </div>
-              <div>
-                <dt>Payments</dt>
-                <dd>{data.paymentCount}</dd>
-              </div>
-            </dl>
+              <p className="m-0 mt-1 text-sm text-muted">
+                Collected in {label} from {data.paymentCount} {data.paymentCount === 1 ? 'payment' : 'payments'}
+              </p>
+            </div>
+            <SectionTitle>By payment method</SectionTitle>
+            <ul className="m-0 list-none p-0">
+              {METHODS.map((m) => (
+                <BarRow
+                  key={m.key}
+                  label={m.label}
+                  total={data.byMethod[m.key].total}
+                  count={data.byMethod[m.key].count}
+                  max={methodMax}
+                />
+              ))}
+            </ul>
             {data.voided.count > 0 && (
-              <p className="hint">
+              <p className="m-0 mt-2 text-sm text-muted">
                 {data.voided.count} voided {data.voided.count === 1 ? 'payment' : 'payments'} (
                 {formatTZS(data.voided.total)}) not counted.
               </p>
             )}
-            {canDownload && (
-              <>
-                <button type="button" className="btn btn-primary btn-block" onClick={exportFile} disabled={exporting}>
-                  {exporting ? 'Preparing…' : 'Download Excel file'}
-                </button>
-                <p className="hint">
-                  Includes a summary and every payment{mode === 'month' ? ', and who has paid or still owes' : ''}.
-                </p>
-              </>
-            )}
-          </div>
-        )}
-      </section>
-
-      {data && (
-        <section className="ledger" aria-labelledby="by-type-title">
-          <h2 id="by-type-title">By contribution</h2>
-          {data.byContributionType.length === 0 ? (
-            <p className="muted">No payments were received in {label}.</p>
-          ) : (
-            <ul className="bars">
-              {data.byContributionType.map((t) => (
-                <BarRow key={t.contributionTypeId} label={t.name} total={t.total} count={t.count} max={typeMax} />
-              ))}
-            </ul>
-          )}
-
-          <h2 className="report-gap">By payment method</h2>
-          <ul className="bars">
-            {METHODS.map((m) => (
-              <BarRow
-                key={m.key}
-                label={m.label}
-                total={data.byMethod[m.key].total}
-                count={data.byMethod[m.key].count}
-                max={Math.max(data.byMethod.CASH.total, data.byMethod.MOBILE_MONEY.total)}
-              />
-            ))}
-          </ul>
-
-          {data.byMonth && (
-            <>
-              <h2 className="report-gap">By month</h2>
-              <ul className="bars">
-                {data.byMonth.map((m) => (
-                  <BarRow
-                    key={m.month}
-                    label={monthLabel(m.month).split(' ')[0]}
-                    total={m.total}
-                    count={m.count}
-                    max={monthMax}
-                  />
-                ))}
-              </ul>
-            </>
-          )}
-
-          {data.byContributionMonth && data.byContributionMonth.length > 0 && (
-            <>
-              <h2 className="report-gap">Each contribution, month by month</h2>
-              <p className="hint">Amounts in shillings. Months with no payments are left out here, but the Excel file has all 12.</p>
-              <div className="grid-wrap" role="region" aria-label="Each contribution, month by month" tabIndex={0}>
-                <table className="month-grid">
-                  <thead>
-                    <tr>
-                      <th scope="col">Contribution</th>
-                      {gridMonths.map((m) => (
-                        <th scope="col" key={m}>{monthLabel(m).slice(0, 3)}</th>
-                      ))}
-                      <th scope="col">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.byContributionMonth.map((line) => (
-                      <tr key={line.contributionTypeId}>
-                        <th scope="row">{line.name}</th>
-                        {line.months
-                          .filter((m) => gridMonths.includes(m.month))
-                          .map((m) => (
-                            <td key={m.month}>{m.total ? formatNumber(m.total) : '–'}</td>
-                          ))}
-                        <td className="grid-total">{formatNumber(line.total)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr>
-                      <th scope="row">All</th>
-                      {data.byMonth
-                        .filter((m) => gridMonths.includes(m.month))
-                        .map((m) => (
-                          <td key={m.month}>{formatNumber(m.total)}</td>
-                        ))}
-                      <td className="grid-total">{formatNumber(data.totalCollected)}</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </>
-          )}
-        </section>
+          </CardContent>
+        </Card>
       )}
 
-      {showExpenses && <ExpensesList
-        from={mode === 'month' ? `${month}-01` : `${year}-01-01`}
-        to={mode === 'month' ? lastDayOfMonth(month) : `${year}-12-31`}
-        label={label}
-      />}
+      {data && (
+        <Card aria-labelledby="by-type-title" className={state.status === 'loading' ? 'opacity-60' : undefined}>
+          <CardTitle id="by-type-title">By contribution</CardTitle>
+          <CardContent>
+            {data.byContributionType.length === 0 ? (
+              <p className="text-muted">No payments in {label}.</p>
+            ) : (
+              <ul className="m-0 list-none p-0">
+                {data.byContributionType.map((t) => (
+                  <BarRow key={t.contributionTypeId} label={niceName(t.name)} total={t.total} count={t.count} max={typeMax} />
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {data && data.byMonth && (
+        <Card aria-labelledby="by-month-title">
+          <CardTitle id="by-month-title">Month by month</CardTitle>
+          <CardContent>
+            <ul className="m-0 list-none p-0">
+              {data.byMonth.map((m) => (
+                <BarRow key={m.month} label={monthLabel(m.month).split(' ')[0]} total={m.total} count={m.count} max={monthMax} />
+              ))}
+            </ul>
+
+            {data.byContributionMonth && data.byContributionMonth.length > 0 && gridMonths.length > 0 && (
+              <>
+                <SectionTitle>Each contribution by month</SectionTitle>
+                <p className="m-0 mb-2 text-sm text-muted">In shillings. Months with no payments are left out.</p>
+                <div className="grid-wrap" role="region" aria-label="Each contribution by month" tabIndex={0}>
+                  <table className="month-grid">
+                    <thead>
+                      <tr>
+                        <th scope="col">Contribution</th>
+                        {gridMonths.map((m) => (
+                          <th scope="col" key={m}>{monthLabel(m).slice(0, 3)}</th>
+                        ))}
+                        <th scope="col">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.byContributionMonth.map((line) => (
+                        <tr key={line.contributionTypeId}>
+                          <th scope="row">{niceName(line.name)}</th>
+                          {line.months
+                            .filter((m) => gridMonths.includes(m.month))
+                            .map((m) => (
+                              <td key={m.month}>{m.total ? formatNumber(m.total) : '–'}</td>
+                            ))}
+                          <td className="grid-total">{formatNumber(line.total)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <th scope="row">All</th>
+                        {data.byMonth
+                          .filter((m) => gridMonths.includes(m.month))
+                          .map((m) => (
+                            <td key={m.month}>{formatNumber(m.total)}</td>
+                          ))}
+                        <td className="grid-total">{formatNumber(data.totalCollected)}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {showExpenses && (
+        <ExpensesList
+          from={mode === 'month' ? `${month}-01` : `${year}-01-01`}
+          to={mode === 'month' ? lastDayOfMonth(month) : `${year}-12-31`}
+          label={label}
+        />
+      )}
+
+      {canDownload && data && (
+        <Card aria-labelledby="dl-title">
+          <CardTitle id="dl-title">Download</CardTitle>
+          <CardContent>
+            <Button className="w-full" onClick={exportFile} disabled={exporting}>
+              {exporting ? 'Preparing…' : `Download Excel for ${label}`}
+            </Button>
+            <p className="m-0 mt-2 text-sm text-muted">
+              Has a summary and every payment{mode === 'month' ? ', plus who has paid or still owes' : ''}
+              {showExpenses ? ', and the expenses' : ''}.
+            </p>
+          </CardContent>
+        </Card>
+      )}
     </>
   );
 }
