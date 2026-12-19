@@ -1249,3 +1249,11 @@ a.btn-link {
   color: inherit;
   cursor: pointer;
 }
+
+.expense-subtotal {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.3rem 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
