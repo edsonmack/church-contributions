@@ -1374,3 +1374,26 @@ a.btn-link {
   width: 1.2rem;
   height: 1.2rem;
 }
+
+.update-bar {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 50;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: inherit;
+  font-weight: 700;
+  box-shadow: 0 6px 20px var(--shadow);
+  cursor: pointer;
+}
+
+@media print {
+  .update-bar {
+    display: none;
+  }
+}
