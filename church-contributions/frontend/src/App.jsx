@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, session } from './api.js';
 import Login from './components/Login.jsx';
 import Shell from './components/Shell.jsx';
+import { updateIfNewer } from './update.js';
 
 export default function App() {
   const [state, setState] = useState({
@@ -15,6 +16,7 @@ export default function App() {
   const signOut = useCallback((notice = '') => {
     session.clear();
     setState({ status: 'out', user: null, organisation: null, notice, error: '' });
+    if (import.meta.env.PROD) updateIfNewer(); // signed out, so a reload to the newest version loses nothing
   }, []);
 
   useEffect(() => {

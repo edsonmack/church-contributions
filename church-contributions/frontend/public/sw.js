@@ -1,7 +1,7 @@
 // Makes the app installable and quick to open. It keeps only the app's own files (the page, its
 // scripts, styles, fonts and icons). It never stores anything from /api, so balances, members and
 // payments always come fresh from the server.
-const CACHE = 'contributions-shell-v1';
+const CACHE = 'contributions-shell-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
