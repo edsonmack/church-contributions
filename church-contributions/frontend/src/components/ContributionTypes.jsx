@@ -161,6 +161,9 @@ function TypeRow({ type, canEdit, targets, onChanged, notify }) {
   const [name, setName] = useState(type.name);
   const [amount, setAmount] = useState(type.defaultAmount ? String(type.defaultAmount) : '');
   const [startMonth, setStartMonth] = useState(type.startMonth || '');
+  const [potKind, setPotKind] = useState(type.potKind || 'GENERAL');
+  const [target, setTarget] = useState(type.target ? String(type.target) : '');
+  const [budget, setBudget] = useState(type.budget ? String(type.budget) : '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -168,6 +171,9 @@ function TypeRow({ type, canEdit, targets, onChanged, notify }) {
     setName(type.name);
     setAmount(type.defaultAmount ? String(type.defaultAmount) : '');
     setStartMonth(type.startMonth || '');
+    setPotKind(type.potKind || 'GENERAL');
+    setTarget(type.target ? String(type.target) : '');
+    setBudget(type.budget ? String(type.budget) : '');
     setError('');
     setEditing(true);
   }
@@ -182,6 +188,9 @@ function TypeRow({ type, canEdit, targets, onChanged, notify }) {
         name: name.trim(),
         defaultAmount: amount ? Number(amount) : null,
         startMonth: startMonth || null,
+        potKind,
+        target: target ? Number(target) : null,
+        budget: budget ? Number(budget) : null,
       });
       notify(`Saved changes to ${name.trim()}`);
       setEditing(false);
@@ -237,6 +246,25 @@ function TypeRow({ type, canEdit, targets, onChanged, notify }) {
             <label htmlFor={`tmonth-${type.id}`}>Month this contribution is for (optional)</label>
             <MonthField id={`tmonth-${type.id}`} value={startMonth} onChange={setStartMonth} />
           </div>
+          <div className="field">
+            <label htmlFor={`tpot-${type.id}`}>Where the money goes</label>
+            <select id={`tpot-${type.id}`} value={potKind} onChange={(e) => setPotKind(e.target.value)}>
+              <option value="GENERAL">General fund (offerings, monthly fees)</option>
+              <option value="OWN">Its own pot (an event such as a retreat)</option>
+            </select>
+          </div>
+          {potKind === 'OWN' && (
+            <>
+              <div className="field">
+                <label htmlFor={`ttarget-${type.id}`}>Target to collect in total (optional)</label>
+                <AmountInput id={`ttarget-${type.id}`} value={target} onChange={setTarget} />
+              </div>
+              <div className="field">
+                <label htmlFor={`tbudget-${type.id}`}>Budget, what it should cost (optional)</label>
+                <AmountInput id={`tbudget-${type.id}`} value={budget} onChange={setBudget} />
+              </div>
+            </>
+          )}
           {error && <p className="error" role="alert">{error}</p>}
           <div className="row-edit-actions">
             <button type="button" className="btn btn-quiet" onClick={() => setEditing(false)} disabled={busy}>
@@ -260,6 +288,13 @@ function TypeRow({ type, canEdit, targets, onChanged, notify }) {
         </div>
         <div className="row-line">{type.defaultAmount ? formatTZS(type.defaultAmount) : 'No usual amount'}</div>
         {type.startMonth && <div className="row-line">For {monthLabel(type.startMonth)}</div>}
+        {type.potKind === 'OWN' && (
+          <div className="row-line">
+            Own pot
+            {type.target ? ` · target ${formatTZS(type.target)}` : ''}
+            {type.budget ? ` · budget ${formatTZS(type.budget)}` : ''}
+          </div>
+        )}
       </div>
       {canEdit && (
         <div className="row-actions">

@@ -9,16 +9,49 @@ const router = express.Router();
 // Treasurer and assistant can view types. Only the treasurer (OWNER) changes them.
 router.use(requireAuth, requireRole('OWNER', 'ASSISTANT'));
 
-const FIELDS = { id: true, name: true, defaultAmount: true, startMonth: true, active: true, createdAt: true };
+const FIELDS = {
+  id: true,
+  name: true,
+  defaultAmount: true,
+  startMonth: true,
+  potKind: true,
+  target: true,
+  budget: true,
+  active: true,
+  createdAt: true,
+};
+const POT_KINDS = ['GENERAL', 'OWN'];
 
 const pickFields = (t) => ({
   id: t.id,
   name: t.name,
   defaultAmount: t.defaultAmount,
   startMonth: t.startMonth,
+  potKind: t.potKind,
+  target: t.target,
+  budget: t.budget,
   active: t.active,
   createdAt: t.createdAt,
 });
+
+
+// potKind, target and budget, shared by create and edit. Writes the valid ones into data.
+function readMoneyFields(body, data, errors) {
+  if (body.potKind !== undefined) {
+    const kind = clean(body.potKind).toUpperCase();
+    if (!POT_KINDS.includes(kind)) errors.push('potKind must be GENERAL or OWN');
+    else data.potKind = kind;
+  }
+  [
+    ['target', 'Target'],
+    ['budget', 'Budget'],
+  ].forEach(([key, label]) => {
+    if (body[key] === undefined) return;
+    const parsed = parseAmount(body[key]);
+    if (!parsed.ok) errors.push(`${label} must be a whole number of shillings, 1 or more, or empty`);
+    else data[key] = parsed.value;
+  });
+}
 
 // List contribution types. Optional: ?active=true|false
 router.get('/', async (req, res, next) => {
@@ -58,6 +91,8 @@ router.post('/', requireRole('OWNER'), async (req, res, next) => {
       if (!parsed.ok) errors.push('Month must be written YYYY-MM, for example 2026-08');
       else startMonth = parsed.value;
     }
+    const money = {};
+    readMoneyFields(body, money, errors);
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
 
     const clash = await prisma.contributionType.findFirst({
@@ -69,13 +104,14 @@ router.post('/', requireRole('OWNER'), async (req, res, next) => {
 
     const type = await prisma.$transaction(async (tx) => {
       const created = await tx.contributionType.create({
-        data: { organisationId: req.user.organisationId, name, defaultAmount, startMonth },
+        data: { organisationId: req.user.organisationId, name, defaultAmount, startMonth, ...money },
         select: FIELDS,
       });
       await logAudit(tx, req, 'CONTRIBUTION_TYPE_CREATED', 'ContributionType', created.id, {
         name,
         defaultAmount,
         startMonth,
+        ...money,
       });
       return created;
     });
@@ -112,6 +148,7 @@ router.patch('/:id', requireRole('OWNER'), async (req, res, next) => {
       if (typeof body.active !== 'boolean') errors.push('active must be true or false');
       else data.active = body.active;
     }
+    readMoneyFields(body, data, errors);
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
     if (Object.keys(data).length === 0) {
       return res.status(400).json({ error: 'Nothing to change' });

@@ -7,6 +7,7 @@ const { logAudit } = require('../audit');
 
 const router = express.Router();
 const ExcelJS = require('exceljs');
+const { computeBalances } = require('./money');
 
 router.use(requireAuth, requireRole('OWNER', 'ASSISTANT'));
 
@@ -572,6 +573,91 @@ router.get('/export', async (req, res, next) => {
         }
       }
     }
+
+    // --- Expenses in the period (by the date the money was spent) ---
+    const expenses = await prisma.expense.findMany({
+      where: { organisationId: orgId, expenseDate: { gte: range.from, lte: range.to } },
+      orderBy: [{ expenseDate: 'asc' }, { createdAt: 'asc' }],
+      select: {
+        amount: true,
+        expenseDate: true,
+        note: true,
+        createdAt: true,
+        voidedAt: true,
+        voidReason: true,
+        pot: { select: { name: true } },
+        recordedBy: { select: { name: true } },
+      },
+    });
+    const we = wb.addWorksheet('Expenses', { views: [{ state: 'frozen', ySplit: 1 }] });
+    we.columns = [
+      { header: 'Date spent', key: 'date', width: 14 },
+      { header: 'Pot', key: 'pot', width: 24 },
+      { header: 'What it was for', key: 'note', width: 40 },
+      { header: 'Amount (TZS)', key: 'amount', width: 15, style: { numFmt: TZS_FORMAT } },
+      { header: 'Status', key: 'status', width: 10 },
+      { header: 'Recorded by', key: 'by', width: 18 },
+      { header: 'Recorded at', key: 'at', width: 18 },
+      { header: 'Void reason', key: 'voidReason', width: 30 },
+    ];
+    styleHeader(we.getRow(1));
+    let spentTotal = 0;
+    expenses.forEach((e) => {
+      if (!e.voidedAt) spentTotal += e.amount;
+      const row = we.addRow({
+        date: e.expenseDate,
+        pot: e.pot ? e.pot.name : 'General fund',
+        note: e.note,
+        amount: e.amount,
+        status: e.voidedAt ? 'VOIDED' : 'Valid',
+        by: e.recordedBy ? e.recordedBy.name : '',
+        at: tanzaniaTime(e.createdAt),
+        voidReason: e.voidReason || '',
+      });
+      row.getCell('date').numFmt = 'yyyy-mm-dd';
+      if (e.voidedAt) row.font = { strike: true, color: { argb: 'FFB3261E' } };
+    });
+    if (expenses.length === 0) we.addRow({ pot: 'No expenses in this period' });
+    const spentRow = we.addRow({ note: 'Total spent (voided not counted)', amount: spentTotal });
+    spentRow.font = { bold: true };
+
+    // --- Balances by pot, as they stand today (all time, not just this period) ---
+    const balances = await computeBalances(orgId);
+    const wbal = wb.addWorksheet('Balances by pot', { views: [{ state: 'frozen', ySplit: 1 }] });
+    wbal.columns = [
+      { header: 'Pot', key: 'name', width: 26 },
+      { header: 'Target (TZS)', key: 'target', width: 14, style: { numFmt: TZS_FORMAT } },
+      { header: 'Budget (TZS)', key: 'budget', width: 14, style: { numFmt: TZS_FORMAT } },
+      { header: 'Opening (TZS)', key: 'opening', width: 14, style: { numFmt: TZS_FORMAT } },
+      { header: 'Collected (TZS)', key: 'collected', width: 15, style: { numFmt: TZS_FORMAT } },
+      { header: 'Spent (TZS)', key: 'spent', width: 14, style: { numFmt: TZS_FORMAT } },
+      { header: 'Moved in (TZS)', key: 'movedIn', width: 15, style: { numFmt: TZS_FORMAT } },
+      { header: 'Moved out (TZS)', key: 'movedOut', width: 15, style: { numFmt: TZS_FORMAT } },
+      { header: 'Balance (TZS)', key: 'balance', width: 15, style: { numFmt: TZS_FORMAT } },
+    ];
+    styleHeader(wbal.getRow(1));
+    const g = balances.general;
+    wbal.addRow({ name: g.name, opening: g.openingBalance, collected: g.collected, spent: g.spent, movedIn: g.movedIn, movedOut: g.movedOut, balance: g.balance });
+    balances.pots.forEach((pot) => {
+      const row = wbal.addRow({
+        name: pot.name,
+        target: pot.target,
+        budget: pot.budget,
+        collected: pot.collected,
+        spent: pot.spent,
+        movedIn: pot.movedIn,
+        movedOut: pot.movedOut,
+        balance: pot.balance,
+      });
+      if (pot.balance < 0) row.getCell('balance').font = { bold: true, color: { argb: 'FFB3261E' } };
+    });
+    const totalBal = wbal.addRow({ name: 'Account balance', balance: balances.total });
+    totalBal.font = { bold: true };
+    wbal.addRow([]);
+    wbal.addRow([`Balances as of ${tanzaniaTime(new Date())} (Tanzania time), from every record so far.`]).font = {
+      italic: true,
+      color: { argb: 'FF666666' },
+    };
 
     await logAudit(prisma, req, 'REPORT_EXPORTED', 'Report', fileLabel, {
       period: summary.period,

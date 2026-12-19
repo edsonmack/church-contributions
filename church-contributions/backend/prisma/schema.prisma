@@ -30,17 +30,30 @@ enum PaymentMethod {
   MOBILE_MONEY
 }
 
+// Where a contribution's money is kept: in the shared General fund, or in a pot of its own
+// (for an event such as a leaders retreat, which collects for a target and spends from it).
+enum PotKind {
+  GENERAL
+  OWN
+}
+
 model Organisation {
   id        String   @id @default(uuid())
   name      String
   type      OrgType  @default(OTHER)
   createdAt DateTime @default(now())
 
+  // Money already in the account before the app was used. It counts in the General fund.
+  openingBalance     Int?
+  openingBalanceDate DateTime? @db.Date
+
   users             User[]
   members           Member[]
   contributionTypes ContributionType[]
   payments          Payment[]
   auditLogs         AuditLog[]
+  expenses          Expense[]
+  fundMoves         FundMove[]
 }
 
 model User {
@@ -57,6 +70,10 @@ model User {
   recorded     Payment[]    @relation("RecordedBy")
   voided       Payment[]    @relation("VoidedBy")
   auditLogs    AuditLog[]
+  expensesRecorded Expense[]  @relation("ExpenseRecordedBy")
+  expensesVoided   Expense[]  @relation("ExpenseVoidedBy")
+  movesRecorded    FundMove[] @relation("MoveRecordedBy")
+  movesVoided      FundMove[] @relation("MoveVoidedBy")
 
   @@index([organisationId])
 }
@@ -81,11 +98,17 @@ model ContributionType {
   name           String
   defaultAmount  Int?     // whole TZS, optional
   startMonth     String?  // optional "YYYY-MM": the month this contribution belongs to
+  potKind        PotKind  @default(GENERAL) // GENERAL: money joins the General fund. OWN: kept in its own pot
+  target         Int?     // whole TZS the contribution hopes to collect in total, optional
+  budget         Int?     // whole TZS it is expected to cost, optional
   active         Boolean  @default(true)
   createdAt      DateTime @default(now())
 
   organisation Organisation @relation(fields: [organisationId], references: [id])
   payments     Payment[]
+  expenses     Expense[]
+  movesOut     FundMove[] @relation("MoveFrom")
+  movesIn      FundMove[] @relation("MoveTo")
 
   @@unique([organisationId, name])
 }
@@ -134,4 +157,56 @@ model AuditLog {
   user         User         @relation(fields: [userId], references: [id])
 
   @@index([organisationId, createdAt])
+}
+
+// Money spent. potId is a contribution type with its own pot, or null for the General fund.
+// Just the amount and a short note: no receipts are stored.
+model Expense {
+  id             String   @id @default(uuid())
+  organisationId String
+  potId          String?
+  amount         Int      // whole TZS
+  expenseDate    DateTime @db.Date
+  note           String
+  recordedById   String
+  createdAt      DateTime @default(now())
+
+  // Voiding instead of deleting, as with payments
+  voidedAt   DateTime?
+  voidReason String?
+  voidedById String?
+
+  organisation Organisation      @relation(fields: [organisationId], references: [id])
+  pot          ContributionType? @relation(fields: [potId], references: [id], onDelete: Restrict)
+  recordedBy   User              @relation("ExpenseRecordedBy", fields: [recordedById], references: [id])
+  voidedBy     User?             @relation("ExpenseVoidedBy", fields: [voidedById], references: [id])
+
+  @@index([organisationId, expenseDate])
+  @@index([organisationId, potId])
+}
+
+// Money moved from one pot to another, for example the General fund covering a retreat's shortfall,
+// or a finished event's leftover going back to the General fund. null means the General fund.
+model FundMove {
+  id             String   @id @default(uuid())
+  organisationId String
+  fromPotId      String?
+  toPotId        String?
+  amount         Int      // whole TZS
+  moveDate       DateTime @db.Date
+  note           String?
+  recordedById   String
+  createdAt      DateTime @default(now())
+
+  voidedAt   DateTime?
+  voidReason String?
+  voidedById String?
+
+  organisation Organisation      @relation(fields: [organisationId], references: [id])
+  fromPot      ContributionType? @relation("MoveFrom", fields: [fromPotId], references: [id], onDelete: Restrict)
+  toPot        ContributionType? @relation("MoveTo", fields: [toPotId], references: [id], onDelete: Restrict)
+  recordedBy   User              @relation("MoveRecordedBy", fields: [recordedById], references: [id])
+  voidedBy     User?             @relation("MoveVoidedBy", fields: [voidedById], references: [id])
+
+  @@index([organisationId, moveDate])
 }

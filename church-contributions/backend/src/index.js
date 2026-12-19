@@ -36,6 +36,7 @@ app.use('/api/members', require('./routes/members'));
 app.use('/api/contribution-types', require('./routes/contributionTypes'));
 app.use('/api/payments', require('./routes/payments'));
 app.use('/api/reports', require('./routes/reports'));
+app.use('/api/money', require('./routes/money'));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
