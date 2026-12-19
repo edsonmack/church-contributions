@@ -1634,3 +1634,232 @@ a.btn-link {
   white-space: nowrap;
   border: 0;
 }
+
+/* ======================================================================
+   New look for every screen (Dec 2026): the same rounded cards, buttons,
+   fields and lists as the Tailwind Dashboard and Reports. These rules come
+   last so they win over the older ones above; behaviour is unchanged.
+   ====================================================================== */
+
+.sheet,
+.ledger {
+  background: var(--paper);
+  border: 1px solid var(--rule-soft);
+  border-top: 1px solid var(--rule-soft);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+@media (min-width: 480px) {
+  .sheet,
+  .ledger {
+    padding: 20px;
+  }
+}
+.sheet h2,
+.ledger h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--ink);
+  padding-bottom: 0;
+  border-bottom: 0;
+  margin-bottom: 0.75rem;
+}
+.ledger h2 + .hint,
+.sheet h2 + .hint {
+  margin-top: -0.4rem;
+}
+
+/* Fields */
+.field label,
+.field legend {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text);
+}
+input[type='text'],
+input[type='email'],
+input[type='password'],
+input[type='search'],
+input[type='date'],
+input[type='number'],
+input[type='tel'],
+select,
+textarea {
+  min-height: 46px;
+  border: 1px solid var(--field-border);
+  border-radius: 12px;
+}
+.amount {
+  border-radius: 12px;
+  border-width: 1.5px;
+}
+.amount input {
+  min-height: 60px;
+  border: 0;
+  border-radius: 0;
+}
+.hint,
+.help {
+  font-size: 0.875rem;
+}
+.options {
+  border-radius: 12px;
+  border-width: 1px;
+}
+
+/* Buttons */
+.btn {
+  border-radius: 12px;
+  font-weight: 600;
+  min-height: 44px;
+  padding: 8px 16px;
+  transition: background-color 0.15s, opacity 0.15s;
+}
+.btn-primary {
+  min-height: 48px;
+  font-size: 1.05rem;
+}
+.btn-primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+.btn-quiet {
+  border: 1px solid var(--rule);
+}
+.btn-quiet:hover:not(:disabled) {
+  background: var(--rule-soft);
+}
+.btn-link {
+  text-decoration: none;
+  font-weight: 600;
+  border-radius: 10px;
+  padding: 6px 10px;
+  min-height: 36px;
+}
+.btn-link:hover:not(:disabled) {
+  background: var(--rule-soft);
+}
+.btn-link.inline {
+  text-decoration: underline;
+}
+.row-actions .btn-link:last-child {
+  margin-right: 0;
+}
+
+/* Choice buttons such as Cash / Mobile money */
+.segmented {
+  gap: 4px;
+  padding: 4px;
+  background: var(--desk);
+  border: 1px solid var(--rule-soft);
+  border-radius: 12px;
+}
+.segmented span {
+  min-height: 40px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+.segmented input:checked + span {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+/* Lists */
+.row,
+.entry,
+.bar-row {
+  border-bottom: 0;
+  border-top: 1px solid var(--rule-soft);
+  padding: 10px 0;
+}
+.rows > .row:first-child,
+.entries > .entry:first-child,
+.bars > .bar-row:first-child {
+  border-top: 0;
+}
+.row-name,
+.entry-name {
+  font-weight: 600;
+}
+.row-line,
+.entry-line {
+  font-size: 0.875rem;
+}
+.group-title {
+  margin: 18px 0 4px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.bar-track {
+  height: 6px;
+}
+.expense-total {
+  border-top: 2px solid var(--ink);
+}
+
+/* Month switchers on the older screens: smaller buttons, month on one line */
+.month-nav {
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+.month-nav .btn {
+  min-height: 36px;
+  padding: 4px 12px;
+  font-size: 0.9rem;
+}
+.month-label {
+  font-size: 1rem;
+  white-space: nowrap;
+}
+
+/* Tabs inside a screen (Who paid contribution types) */
+.type-tab {
+  border-color: var(--rule-soft);
+  font-weight: 600;
+  font-size: 0.95rem;
+  padding: 0.4rem 0.9rem;
+}
+
+/* Messages */
+.error,
+.notice {
+  border-radius: 12px;
+  border-left-width: 4px;
+}
+.toast {
+  border-radius: 12px;
+}
+
+/* Void and other dialogs */
+.dialog {
+  border-top: 0;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+}
+.dialog h2 {
+  font-size: 1.25rem;
+}
+
+/* Sign in */
+.login-sheet {
+  border-radius: 16px;
+}
+.login-sheet h1 {
+  font-size: 1.6rem;
+}
+
+@media print {
+  .sheet,
+  .ledger {
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+}
