@@ -6,39 +6,6 @@ import BalanceChart from './BalanceChart.jsx';
 
 const money = (n) => (n < 0 ? `−${formatTZS(-n)}` : formatTZS(n));
 
-// The account balance and its breakdown, shown at the top of the Dashboard. Tap to open the pots.
-export function BalanceSummary({ onOpen, refreshKey = 0 }) {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .balance()
-      .then((b) => !cancelled && setData(b))
-      .catch((err) => !cancelled && setError(err.message));
-    return () => {
-      cancelled = true;
-    };
-  }, [refreshKey]);
-
-  if (error) return null; // the dashboard below still works without it
-  if (!data) return null;
-
-  return (
-    <section className="sheet" aria-labelledby="balance-card-title">
-      <h2 id="balance-card-title">Account balance</h2>
-      <button type="button" className="btn-plain" onClick={onOpen} aria-label={`Account balance ${money(data.total)}. Open the breakdown`}>
-        <div className={data.total < 0 ? 'balance-total is-negative' : 'balance-total'}>{money(data.total)}</div>
-      </button>
-      <BalanceChart general={data.general} pots={data.pots} />
-      <button type="button" className="btn btn-quiet btn-block" onClick={onOpen}>
-        See the breakdown and expenses
-      </button>
-    </section>
-  );
-}
-
 function Figures({ pot }) {
   const lines = [];
   if (pot.kind === 'GENERAL' && pot.openingBalance) lines.push(['Opening balance', pot.openingBalance]);

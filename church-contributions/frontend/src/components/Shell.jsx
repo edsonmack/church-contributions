@@ -8,7 +8,8 @@ import Members from './Members.jsx';
 import Reports from './Reports.jsx';
 import Team from './Team.jsx';
 import ContributionTypes from './ContributionTypes.jsx';
-import Money, { BalanceSummary } from './Money.jsx';
+import Money from './Money.jsx';
+import Incoming from './Incoming.jsx';
 import MemberGrid from './MemberGrid.jsx';
 import Admin from './Admin.jsx';
 import Account from './Account.jsx';
@@ -192,7 +193,7 @@ export default function Shell({ user, organisation, onSignOut }) {
         )}
         {page === 'dashboard' && (
           <>
-            {!off.includes('money') && <BalanceSummary onOpen={() => goTo('money')} refreshKey={refreshKey} />}
+            <Incoming refreshKey={refreshKey} />
             <Dashboard notify={notify} onRecord={recordFor} onVoid={setVoiding} refreshKey={refreshKey} />
           </>
         )}
