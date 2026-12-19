@@ -10,3 +10,13 @@ createRoot(document.getElementById('root')).render(
     <App />
   </React.StrictMode>
 );
+
+// Lets phones install the app from the browser ("Add to Home screen" or "Install").
+// Only in the built app, so the development server is never cached.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      /* the app works the same without it */
+    });
+  });
+}
