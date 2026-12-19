@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
+import { LEADER_POSITIONS } from '../ada.js';
 
 // One member per line: "Name, phone". A phone number is optional. Pasting from Excel works too.
 function parseList(text) {
@@ -200,6 +201,7 @@ function MemberRow({ member, onChanged, notify }) {
   const [name, setName] = useState(member.name);
   const [phone, setPhone] = useState(member.phone || '');
   const [number, setNumber] = useState(member.memberNumber ? String(member.memberNumber) : '');
+  const [rank, setRank] = useState(member.leaderRank ? String(member.leaderRank) : '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -207,6 +209,7 @@ function MemberRow({ member, onChanged, notify }) {
     setName(member.name);
     setPhone(member.phone || '');
     setNumber(member.memberNumber ? String(member.memberNumber) : '');
+    setRank(member.leaderRank ? String(member.leaderRank) : '');
     setError('');
     setEditing(true);
   }
@@ -220,6 +223,7 @@ function MemberRow({ member, onChanged, notify }) {
     try {
       const body = { name: name.trim(), phone: phone.trim() };
       if (Number(number) !== member.memberNumber) body.memberNumber = Number(number);
+      if ((rank ? Number(rank) : null) !== (member.leaderRank || null)) body.leaderRank = rank ? Number(rank) : null;
       await api.updateMember(member.id, body);
       notify(`Saved changes to ${name.trim()}`);
       setEditing(false);
@@ -272,6 +276,18 @@ function MemberRow({ member, onChanged, notify }) {
               onChange={(e) => setPhone(e.target.value)}
             />
           </div>
+          <div className="field">
+            <label htmlFor={`rank-${member.id}`}>Leader position</label>
+            <select id={`rank-${member.id}`} value={rank} onChange={(e) => setRank(e.target.value)}>
+              <option value="">Not a leader</option>
+              {LEADER_POSITIONS.map((label, i) => (
+                <option key={label} value={String(i + 1)}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <p className="hint">Leaders come first in the ADA message, in this order.</p>
+          </div>
           {error && <p className="error" role="alert">{error}</p>}
           <div className="row-edit-actions">
             <button type="button" className="btn btn-quiet" onClick={() => setEditing(false)} disabled={busy}>
@@ -293,6 +309,7 @@ function MemberRow({ member, onChanged, notify }) {
           {member.memberNumber ? <span className="member-no">{member.memberNumber}</span> : null}
           {member.name}
           {!member.active && <span className="chip chip-unpaid">Deactivated</span>}
+          {member.leaderRank ? <span className="chip chip-paid">{LEADER_POSITIONS[member.leaderRank - 1]}</span> : null}
         </div>
         <div className="row-line">{member.phone || 'No phone number'}</div>
       </div>
