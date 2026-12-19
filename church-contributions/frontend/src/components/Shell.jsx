@@ -204,6 +204,7 @@ export default function Shell({ user, organisation, onSignOut }) {
               onVoid={setVoiding}
               refreshKey={refreshKey}
               orgId={organisation ? organisation.id : null}
+              savedCollectorLine={organisation ? organisation.adaCollectorLine || '' : ''}
             />
           </>
         )}

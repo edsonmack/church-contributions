@@ -50,6 +50,9 @@ model Organisation {
   openingBalance     Int?
   openingBalanceDate DateTime? @db.Date
 
+  // The collector's name and M-PESA line for the monthly ADA message.
+  adaCollectorLine String?
+
   users             User[]
   members           Member[]
   contributionTypes ContributionType[]
