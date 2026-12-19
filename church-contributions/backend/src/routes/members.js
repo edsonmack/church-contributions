@@ -10,7 +10,21 @@ const router = express.Router();
 // Both the treasurer and the assistant can manage members.
 router.use(requireAuth, requireRole('OWNER', 'ASSISTANT'));
 
-const FIELDS = { id: true, name: true, phone: true, active: true, createdAt: true };
+const FIELDS = { id: true, memberNumber: true, name: true, phone: true, active: true, createdAt: true };
+const MAX_NUMBER = 999999;
+
+// The next free member number in this group: one more than the highest so far.
+async function nextNumber(db, orgId) {
+  const top = await db.member.aggregate({ where: { organisationId: orgId }, _max: { memberNumber: true } });
+  return (top._max.memberNumber || 0) + 1;
+}
+
+// A member number written by the treasurer: a whole number from 1 up. Returns { ok, value }.
+function parseNumber(v) {
+  const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : v;
+  if (!Number.isInteger(n) || n < 1 || n > MAX_NUMBER) return { ok: false };
+  return { ok: true, value: n };
+}
 
 // Checks name and phone. With partial = true, fields that were not sent are skipped.
 function validateMember(input, { partial = false } = {}) {
@@ -43,7 +57,11 @@ router.get('/', async (req, res, next) => {
     if (req.query.active === 'true') where.active = true;
     if (req.query.active === 'false') where.active = false;
     const search = clean(req.query.search);
-    if (search) where.name = { contains: search, mode: 'insensitive' };
+    if (search) {
+      // A number finds that member number; anything else searches names.
+      if (/^\d+$/.test(search)) where.memberNumber = Number(search);
+      else where.name = { contains: search, mode: 'insensitive' };
+    }
 
     const members = await prisma.member.findMany({
       where,
@@ -78,7 +96,21 @@ router.get('/similar', async (req, res, next) => {
 router.post('/', async (req, res, next) => {
   try {
     const { errors, data } = validateMember(req.body || {});
+    let chosenNumber = null;
+    if (req.body && req.body.memberNumber !== undefined && req.body.memberNumber !== null && req.body.memberNumber !== '') {
+      const parsed = parseNumber(req.body.memberNumber);
+      if (!parsed.ok) errors.push('Member number must be a whole number, 1 or more');
+      else chosenNumber = parsed.value;
+    }
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
+
+    if (chosenNumber) {
+      const taken = await prisma.member.findFirst({
+        where: { organisationId: req.user.organisationId, memberNumber: chosenNumber },
+        select: { name: true },
+      });
+      if (taken) return res.status(409).json({ error: `Number ${chosenNumber} already belongs to ${taken.name}` });
+    }
 
     if (req.body.allowDuplicate !== true) {
       const all = await prisma.member.findMany({
@@ -105,11 +137,13 @@ router.post('/', async (req, res, next) => {
     }
 
     const member = await prisma.$transaction(async (tx) => {
+      const memberNumber = chosenNumber || (await nextNumber(tx, req.user.organisationId));
       const created = await tx.member.create({
-        data: { organisationId: req.user.organisationId, name: data.name, phone: data.phone ?? null },
+        data: { organisationId: req.user.organisationId, memberNumber, name: data.name, phone: data.phone ?? null },
         select: FIELDS,
       });
       await logAudit(tx, req, 'MEMBER_CREATED', 'Member', created.id, {
+        memberNumber: created.memberNumber,
         name: created.name,
         phone: created.phone,
         ...(req.body.allowDuplicate === true ? { addedDespiteSimilarName: true } : {}),
@@ -172,9 +206,11 @@ router.post('/bulk', async (req, res, next) => {
     }
 
     await prisma.$transaction(async (tx) => {
+      const first = await nextNumber(tx, req.user.organisationId);
       await tx.member.createMany({
-        data: valid.map((v) => ({
+        data: valid.map((v, i) => ({
           organisationId: req.user.organisationId,
+          memberNumber: first + i,
           name: v.name,
           phone: v.phone,
         })),
@@ -197,6 +233,11 @@ router.patch('/:id', async (req, res, next) => {
       if (typeof body.active !== 'boolean') errors.push('active must be true or false');
       else data.active = body.active;
     }
+    if (body.memberNumber !== undefined) {
+      const parsed = parseNumber(body.memberNumber);
+      if (!parsed.ok) errors.push('Member number must be a whole number, 1 or more');
+      else data.memberNumber = parsed.value;
+    }
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
     if (Object.keys(data).length === 0) {
       return res.status(400).json({ error: 'Nothing to change' });
@@ -214,6 +255,15 @@ router.patch('/:id', async (req, res, next) => {
       });
       if (clash && clash.id !== target.id) {
         return res.status(409).json({ error: 'Another member already has this phone number' });
+      }
+    }
+    if (data.memberNumber) {
+      const clash = await prisma.member.findFirst({
+        where: { organisationId: req.user.organisationId, memberNumber: data.memberNumber },
+        select: { id: true, name: true },
+      });
+      if (clash && clash.id !== target.id) {
+        return res.status(409).json({ error: `Number ${data.memberNumber} already belongs to ${clash.name}` });
       }
     }
 
@@ -242,7 +292,7 @@ router.patch('/:id', async (req, res, next) => {
 });
 
 function pickFields(m) {
-  return { id: m.id, name: m.name, phone: m.phone, active: m.active, createdAt: m.createdAt };
+  return { id: m.id, memberNumber: m.memberNumber, name: m.name, phone: m.phone, active: m.active, createdAt: m.createdAt };
 }
 
 module.exports = router;

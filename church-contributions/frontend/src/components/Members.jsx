@@ -199,12 +199,14 @@ function MemberRow({ member, onChanged, notify }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(member.name);
   const [phone, setPhone] = useState(member.phone || '');
+  const [number, setNumber] = useState(member.memberNumber ? String(member.memberNumber) : '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   function startEdit() {
     setName(member.name);
     setPhone(member.phone || '');
+    setNumber(member.memberNumber ? String(member.memberNumber) : '');
     setError('');
     setEditing(true);
   }
@@ -213,9 +215,12 @@ function MemberRow({ member, onChanged, notify }) {
     e.preventDefault();
     setError('');
     if (!name.trim()) return setError('The name cannot be empty.');
+    if (!/^\d+$/.test(number) || Number(number) < 1) return setError('The member number must be 1 or more.');
     setBusy(true);
     try {
-      await api.updateMember(member.id, { name: name.trim(), phone: phone.trim() });
+      const body = { name: name.trim(), phone: phone.trim() };
+      if (Number(number) !== member.memberNumber) body.memberNumber = Number(number);
+      await api.updateMember(member.id, body);
       notify(`Saved changes to ${name.trim()}`);
       setEditing(false);
       onChanged();
@@ -243,6 +248,16 @@ function MemberRow({ member, onChanged, notify }) {
     return (
       <li className="row is-editing">
         <form className="row-edit" onSubmit={save} noValidate>
+          <div className="field">
+            <label htmlFor={`no-${member.id}`}>Member number</label>
+            <input
+              id={`no-${member.id}`}
+              type="text"
+              inputMode="numeric"
+              value={number}
+              onChange={(e) => setNumber(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            />
+          </div>
           <div className="field">
             <label htmlFor={`name-${member.id}`}>Name</label>
             <input id={`name-${member.id}`} type="text" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
@@ -275,6 +290,7 @@ function MemberRow({ member, onChanged, notify }) {
     <li className={member.active ? 'row' : 'row is-off'}>
       <div className="row-body">
         <div className="row-name">
+          {member.memberNumber ? <span className="member-no">{member.memberNumber}</span> : null}
           {member.name}
           {!member.active && <span className="chip chip-unpaid">Deactivated</span>}
         </div>
@@ -318,7 +334,7 @@ export default function Members({ notify }) {
     return state.members.filter(
       (m) =>
         (showOff || m.active) &&
-        (!q || m.name.toLowerCase().includes(q) || (m.phone || '').includes(q))
+        (!q || m.name.toLowerCase().includes(q) || (m.phone || '').includes(q) || String(m.memberNumber || '') === q)
     );
   }, [state.members, search, showOff]);
 
@@ -353,7 +369,7 @@ export default function Members({ notify }) {
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name or phone"
+                placeholder="Search by name, phone or number"
                 aria-label="Search members"
               />
               {offCount > 0 && (

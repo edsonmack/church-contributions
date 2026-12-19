@@ -15,6 +15,14 @@ export default function MemberPicker({ members, value, onChange, statusFor, focu
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return members.slice(0, 8);
+    // A number typed on its own finds that member number first.
+    if (/^\d+$/.test(q)) {
+      const exact = members.filter((m) => String(m.memberNumber) === q);
+      const rest = members.filter(
+        (m) => String(m.memberNumber) !== q && (String(m.memberNumber || '').startsWith(q) || (m.phone || '').includes(q))
+      );
+      return [...exact, ...rest].slice(0, 8);
+    }
     return members
       .filter((m) => m.name.toLowerCase().includes(q) || (m.phone || '').includes(q))
       .sort(
@@ -52,7 +60,10 @@ export default function MemberPicker({ members, value, onChange, statusFor, focu
     return (
       <div className="picked">
         <div>
-          <div className="picked-name">{value.name}</div>
+          <div className="picked-name">
+            {value.memberNumber ? `${value.memberNumber}. ` : ''}
+            {value.name}
+          </div>
           {value.phone && <div className="muted small">{value.phone}</div>}
         </div>
         <button type="button" className="btn btn-link" onClick={() => onChange(null)}>
@@ -74,7 +85,7 @@ export default function MemberPicker({ members, value, onChange, statusFor, focu
         aria-autocomplete="list"
         aria-activedescendant={open && matches[active] ? `${listId}-${active}` : undefined}
         autoComplete="off"
-        placeholder="Start typing a name"
+        placeholder="Type a member number or name"
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -103,7 +114,10 @@ export default function MemberPicker({ members, value, onChange, statusFor, focu
                 }}
                 onMouseEnter={() => setActive(i)}
               >
-                <span>{m.name}</span>
+                <span>
+                  {m.memberNumber ? <span className="member-no">{m.memberNumber}</span> : null}
+                  {m.name}
+                </span>
                 {status && <span className={`chip chip-${status.tone}`}>{status.label}</span>}
               </li>
             );

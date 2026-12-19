@@ -43,6 +43,9 @@ model Organisation {
   type      OrgType  @default(OTHER)
   createdAt DateTime @default(now())
 
+  // Pages the main admin has switched off for this group, for example ["money", "whoPaid"].
+  disabledPages String[] @default([])
+
   // Money already in the account before the app was used. It counts in the General fund.
   openingBalance     Int?
   openingBalanceDate DateTime? @db.Date
@@ -63,6 +66,7 @@ model User {
   email          String   @unique
   passwordHash   String
   role           Role     @default(ASSISTANT)
+  isAdmin        Boolean  @default(false) // main admin: adds groups, sees their totals, switches pages
   active         Boolean  @default(true)
   createdAt      DateTime @default(now())
 
@@ -81,6 +85,7 @@ model User {
 model Member {
   id             String   @id @default(uuid())
   organisationId String
+  memberNumber   Int?     // the member's number in their group; unique within the group
   name           String
   phone          String?
   active         Boolean  @default(true)
@@ -89,6 +94,7 @@ model Member {
   organisation Organisation @relation(fields: [organisationId], references: [id])
   payments     Payment[]
 
+  @@unique([organisationId, memberNumber])
   @@index([organisationId])
 }
 

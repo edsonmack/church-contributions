@@ -34,6 +34,7 @@ function publicUser(user) {
     name: user.name,
     email: user.email,
     role: user.role,
+    isAdmin: user.isAdmin,
     organisationId: user.organisationId,
   };
 }
@@ -125,9 +126,42 @@ router.get('/me', requireAuth, async (req, res, next) => {
   try {
     const organisation = await prisma.organisation.findUnique({
       where: { id: req.user.organisationId },
-      select: { id: true, name: true, type: true },
+      select: { id: true, name: true, type: true, disabledPages: true },
     });
     res.json({ user: req.user, organisation });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Change my own password. Needs the current one.
+router.post('/change-password', limiter, requireAuth, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const current = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const next_ = typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (next_.length < 8 || next_.length > 72) {
+      return res.status(400).json({ error: 'The new password must be between 8 and 72 characters' });
+    }
+    const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+    if (!user || !(await bcrypt.compare(current, user.passwordHash))) {
+      return res.status(400).json({ error: 'The current password is not right' });
+    }
+    const passwordHash = await bcrypt.hash(next_, 12);
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { passwordHash } });
+      await tx.auditLog.create({
+        data: {
+          organisationId: user.organisationId,
+          userId: user.id,
+          action: 'PASSWORD_CHANGED',
+          entity: 'User',
+          entityId: user.id,
+          details: {},
+        },
+      });
+    });
+    res.json({ changed: true });
   } catch (err) {
     next(err);
   }

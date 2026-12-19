@@ -91,7 +91,7 @@ function ExpensesList({ from, to, label }) {
   );
 }
 
-export default function Reports({ notify }) {
+export default function Reports({ notify, canDownload = true, showExpenses = true }) {
   const thisMonth = todayTZ().slice(0, 7);
   const thisYear = thisMonth.slice(0, 4);
   const [mode, setMode] = useState('month');
@@ -237,12 +237,16 @@ export default function Reports({ notify }) {
                 {formatTZS(data.voided.total)}) not counted.
               </p>
             )}
-            <button type="button" className="btn btn-primary btn-block" onClick={exportFile} disabled={exporting}>
-              {exporting ? 'Preparing…' : 'Download Excel file'}
-            </button>
-            <p className="hint">
-              Includes a summary and every payment{mode === 'month' ? ', and who has paid or still owes' : ''}.
-            </p>
+            {canDownload && (
+              <>
+                <button type="button" className="btn btn-primary btn-block" onClick={exportFile} disabled={exporting}>
+                  {exporting ? 'Preparing…' : 'Download Excel file'}
+                </button>
+                <p className="hint">
+                  Includes a summary and every payment{mode === 'month' ? ', and who has paid or still owes' : ''}.
+                </p>
+              </>
+            )}
           </div>
         )}
       </section>
@@ -336,11 +340,11 @@ export default function Reports({ notify }) {
         </section>
       )}
 
-      <ExpensesList
+      {showExpenses && <ExpensesList
         from={mode === 'month' ? `${month}-01` : `${year}-01-01`}
         to={mode === 'month' ? lastDayOfMonth(month) : `${year}-12-31`}
         label={label}
-      />
+      />}
     </>
   );
 }

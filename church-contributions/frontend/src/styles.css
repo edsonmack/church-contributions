@@ -1349,3 +1349,28 @@ a.btn-link {
 .member-list td {
   text-align: right;
 }
+
+.member-no {
+  display: inline-block;
+  min-width: 2.2em;
+  margin-right: 0.4em;
+  padding: 0 0.3em;
+  border-radius: 0.3em;
+  background: var(--rule-soft);
+  color: var(--muted);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0;
+}
+
+.switch-row input {
+  width: 1.2rem;
+  height: 1.2rem;
+}

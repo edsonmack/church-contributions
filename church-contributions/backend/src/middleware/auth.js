@@ -20,7 +20,10 @@ async function requireAuth(req, res, next) {
       return res.status(401).json({ error: 'Session expired or invalid. Please log in again.' });
     }
 
-    const user = await prisma.user.findUnique({ where: { id: payload.sub } });
+    const user = await prisma.user.findUnique({
+      where: { id: payload.sub },
+      include: { organisation: { select: { disabledPages: true } } },
+    });
     if (!user || !user.active) {
       return res.status(401).json({ error: 'Account not found or disabled' });
     }
@@ -31,7 +34,9 @@ async function requireAuth(req, res, next) {
       name: user.name,
       email: user.email,
       role: user.role,
+      isAdmin: user.isAdmin,
     };
+    req.disabledPages = (user.organisation && user.organisation.disabledPages) || [];
     next();
   } catch (err) {
     next(err);
@@ -48,4 +53,23 @@ function requireRole(...roles) {
   };
 }
 
-module.exports = { requireAuth, requireRole };
+// Use after requireAuth: refuses a page the main admin has switched off for this group.
+function requirePage(page) {
+  return (req, res, next) => {
+    if ((req.disabledPages || []).includes(page)) {
+      return res.status(403).json({ error: 'This page is switched off for your group' });
+    }
+    next();
+  };
+}
+
+// Use after requireAuth: only the main admin.
+function requireAdmin(req, res, next) {
+  if (!req.user.isAdmin) return res.status(403).json({ error: 'Only the main admin can do this' });
+  next();
+}
+
+// The pages the main admin can switch on or off for a group.
+const PAGES = ['money', 'whoPaid', 'reports', 'downloads'];
+
+module.exports = { requireAuth, requireRole, requirePage, requireAdmin, PAGES };
