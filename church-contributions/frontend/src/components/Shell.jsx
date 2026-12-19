@@ -198,7 +198,13 @@ export default function Shell({ user, organisation, onSignOut }) {
         {page === 'dashboard' && (
           <>
             <Incoming refreshKey={refreshKey} />
-            <Dashboard notify={notify} onRecord={recordFor} onVoid={setVoiding} refreshKey={refreshKey} />
+            <Dashboard
+              notify={notify}
+              onRecord={recordFor}
+              onVoid={setVoiding}
+              refreshKey={refreshKey}
+              orgId={organisation ? organisation.id : null}
+            />
           </>
         )}
         {page === 'money' && !off.includes('money') && <Money role={user.role} notify={notify} refreshKey={refreshKey} />}

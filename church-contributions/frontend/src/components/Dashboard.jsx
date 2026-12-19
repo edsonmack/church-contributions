@@ -3,6 +3,8 @@ import { api } from '../api.js';
 import { formatDay, formatTZS, lastDayOfMonth, monthLabel, shiftMonth, todayTZ } from '../format.js';
 import { pickDefaultType, saveLastType } from '../prefs.js';
 import { niceName } from '../names.js';
+import { copyText } from '../clipboard.js';
+import { adaMessage, isAda, loadCollectorLine, saveCollectorLine } from '../ada.js';
 import { MonthSwitch } from './Incoming.jsx';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -72,7 +74,7 @@ function PaymentsOf({ member, typeId, month, tied, refreshKey, onVoid }) {
   );
 }
 
-export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0 }) {
+export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0, orgId }) {
   const thisMonth = todayTZ().slice(0, 7);
   const [types, setTypes] = useState({ status: 'loading', list: [], error: '' });
   const [typeId, setTypeId] = useState('');
@@ -81,6 +83,8 @@ export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0 }) 
   const [reloadKey, setReloadKey] = useState(0);
   const [openMember, setOpenMember] = useState(null); // whose payments are showing
   const [show, setShow] = useState('UNPAID'); // which group of members the list shows
+  const [collectorLine, setCollectorLine] = useState(() => loadCollectorLine(orgId));
+  const [lineOpen, setLineOpen] = useState(false);
 
   // Only types with a usual amount can be compared against what people paid.
   useEffect(() => {
@@ -122,6 +126,16 @@ export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0 }) 
     setTypeId(id);
     setOpenMember(null);
     saveLastType(id);
+  }
+
+  async function copyAda() {
+    if (!collectorLine.trim()) {
+      setLineOpen(true);
+      notify('Type the collector and M-PESA line first. It is kept for next time.');
+      return;
+    }
+    const ok = await copyText(adaMessage(report.data, collectorLine));
+    notify(ok ? 'ADA message copied. Paste it into the WhatsApp group.' : 'Could not copy the message.');
   }
 
   function record(m) {
@@ -210,6 +224,37 @@ export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0 }) 
         {report.status === 'loading' && !data && <p className="mt-3 text-muted">Loading…</p>}
         {data && data.members.length === 0 && (
           <p className="mt-3 text-muted">There are no active members yet. Add them from Members in the menu.</p>
+        )}
+
+        {data && isAda(types.list.find((x) => x.id === typeId)) && (
+          <div className="mt-3 rounded-xl border border-rule-soft bg-desk p-3">
+            <Button variant="outline" className="w-full" onClick={copyAda} disabled={report.status !== 'ready'}>
+              Copy ADA message for {monthLabel(shownMonth)}
+            </Button>
+            <button
+              type="button"
+              className="mt-2 cursor-pointer border-0 bg-transparent p-0 text-sm font-semibold text-ink"
+              aria-expanded={lineOpen}
+              onClick={() => setLineOpen(!lineOpen)}
+            >
+              {lineOpen ? 'Hide' : collectorLine.trim() ? 'Change' : 'Add'} collector and M-PESA line
+            </button>
+            {lineOpen && (
+              <div className="mt-2">
+                <label className="visually-hidden" htmlFor="ada-line">Collector and M-PESA line</label>
+                <textarea
+                  id="ada-line"
+                  rows={2}
+                  value={collectorLine}
+                  onChange={(e) => setCollectorLine(e.target.value)}
+                  onBlur={() => saveCollectorLine(orgId, collectorLine)}
+                  placeholder="Collector's name and M-PESA number, as you want it in the message"
+                  className="w-full rounded-xl border border-field-border bg-field p-3 text-base text-fg"
+                />
+                <p className="m-0 mt-1 text-sm text-muted">Kept on this phone for next month.</p>
+              </div>
+            )}
+          </div>
         )}
 
         {data && data.members.length > 0 && (
