@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { formatDay, formatTZS, lastDayOfMonth, monthLabel, shiftMonth, todayTZ } from '../format.js';
+import { formatDay, formatNumber, formatTZS, lastDayOfMonth, monthLabel, shiftMonth, todayTZ } from '../format.js';
 
 // Money that came in during one month: the total, a line per contribution type and the latest payments.
 // Shown at the top of the Dashboard. The pot balances live on the Balance tab.
@@ -44,23 +44,24 @@ export default function Incoming({ refreshKey = 0 }) {
   const latest = payments.slice(0, 5);
 
   return (
-    <section className="sheet" aria-labelledby="incoming-title">
-      <h2 id="incoming-title">Money in</h2>
-
-      <div className="month-nav">
-        <button type="button" className="btn btn-quiet" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">
-          Previous
-        </button>
-        <div className="month-label" aria-live="polite">{monthLabel(month)}</div>
-        <button
-          type="button"
-          className="btn btn-quiet"
-          onClick={() => setMonth(shiftMonth(month, 1))}
-          disabled={month >= thisMonth}
-          aria-label="Next month"
-        >
-          Next
-        </button>
+    <section className="sheet incoming-sheet" aria-labelledby="incoming-title">
+      <div className="incoming-head">
+        <h2 id="incoming-title">Money in</h2>
+        <div className="mini-month">
+          <button type="button" className="icon-btn" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">
+            ‹
+          </button>
+          <span className="mini-month-label" aria-live="polite">{monthLabel(month)}</span>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setMonth(shiftMonth(month, 1))}
+            disabled={month >= thisMonth}
+            aria-label="Next month"
+          >
+            ›
+          </button>
+        </div>
       </div>
 
       {state.status === 'error' && (
@@ -74,38 +75,38 @@ export default function Incoming({ refreshKey = 0 }) {
 
       {state.status !== 'error' && (
         <div className={state.status === 'loading' ? 'incoming is-loading' : 'incoming'}>
-          <div className="incoming-total">{formatTZS(total)}</div>
-          <p className="meter-text">
-            {payments.length === 1 ? '1 payment' : `${payments.length} payments`} received in {monthLabel(month)}
-          </p>
+          <div className="incoming-total">
+            <Amount n={total} />
+          </div>
+          <p className="incoming-sub">{plural(payments.length)}</p>
 
           {types.length > 0 && (
-            <dl className="tally-lines">
+            <ul className="in-rows" aria-label="Money in by contribution">
               {types.map((t) => (
-                <div key={t.name}>
-                  <dt>
-                    {t.name} <span className="muted">({t.count})</span>
-                  </dt>
-                  <dd>{formatTZS(t.amount)}</dd>
-                </div>
+                <li key={t.name} className="in-row">
+                  <div className="in-main">
+                    <div className="in-name">{niceName(t.name)}</div>
+                    <div className="in-meta">{plural(t.count)}</div>
+                  </div>
+                  <Amount n={t.amount} />
+                </li>
               ))}
-            </dl>
+            </ul>
           )}
 
           {latest.length > 0 && (
             <>
-              <h3 className="group-title">Latest payments</h3>
-              <ul className="incoming-latest">
+              <h3 className="in-heading">Latest payments</h3>
+              <ul className="in-rows" aria-label="Latest payments">
                 {latest.map((p) => (
-                  <li key={p.id}>
-                    <span className="incoming-who">
-                      {p.member.name}
-                      <span className="muted">
-                        {' '}
-                        · {p.contributionType.name} · {formatDay(p.paymentDate)}
-                      </span>
-                    </span>
-                    <span className="incoming-amount">{formatTZS(p.amount)}</span>
+                  <li key={p.id} className="in-row">
+                    <div className="in-main">
+                      <div className="in-name is-person">{niceName(p.member.name)}</div>
+                      <div className="in-meta">
+                        {niceName(p.contributionType.name)} · {formatDay(p.paymentDate)}
+                      </div>
+                    </div>
+                    <Amount n={p.amount} />
                   </li>
                 ))}
               </ul>
@@ -115,4 +116,25 @@ export default function Incoming({ refreshKey = 0 }) {
       )}
     </section>
   );
+}
+
+// An amount with a small currency label, kept on one line.
+function Amount({ n }) {
+  return (
+    <span className="in-amount" aria-label={formatTZS(n)}>
+      <span className="in-cur">TZS</span> {formatNumber(n)}
+    </span>
+  );
+}
+
+function plural(n) {
+  return n === 1 ? '1 payment' : `${n} payments`;
+}
+
+// Names typed in capitals read better in title case. Display only; nothing stored changes.
+// Short all-capital words such as ADA stay as they are when they stand alone.
+function niceName(name) {
+  if (!name || /[a-z]/.test(name)) return name;
+  if (/^[A-Z]{2,4}$/.test(name.trim())) return name;
+  return name.toLowerCase().replace(/(^|[\s\-(/.])(\p{L})/gu, (m, sep, ch) => sep + ch.toUpperCase());
 }
