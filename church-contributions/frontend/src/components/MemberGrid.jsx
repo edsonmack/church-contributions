@@ -4,6 +4,9 @@ import { formatNumber, formatTZS, monthLabel, todayTZ } from '../format.js';
 
 const PICK_KEY = 'cc_grid_type';
 
+// ADA is shown month by month; every other contribution as one amount per member.
+const isMonthly = (t) => /^ADA\b/i.test(t.name.trim()) && !t.startMonth;
+
 // Who paid what, month by month, for one contribution (ADA by default). Read only: it fills itself
 // from the payments recorded on Add payment. A green box shows the amount paid that month.
 export default function MemberGrid({ notify, organisation }) {
@@ -18,8 +21,10 @@ export default function MemberGrid({ notify, organisation }) {
     api
       .allContributionTypes()
       .then(({ contributionTypes }) => {
-        // Monthly contributions only: one tied to a single month has nothing to show across a year.
-        const list = contributionTypes.filter((t) => !t.startMonth && (t.active || t.name.toUpperCase() === 'ADA'));
+        // Active contributions, ADA first, then the rest by name.
+        const list = contributionTypes
+          .filter((t) => t.active)
+          .sort((a, b) => isMonthly(b) - isMonthly(a) || a.name.localeCompare(b.name));
         let saved = '';
         try {
           saved = window.localStorage.getItem(PICK_KEY) || '';
@@ -27,7 +32,7 @@ export default function MemberGrid({ notify, organisation }) {
           /* no storage */
         }
         const pick =
-          list.find((t) => t.id === saved) || list.find((t) => t.name.trim().toUpperCase() === 'ADA') || list[0];
+          list.find((t) => t.id === saved) || list.find(isMonthly) || list[0];
         setTypes({ status: 'ready', list, error: '' });
         if (pick) setTypeId(pick.id);
       })
@@ -59,7 +64,7 @@ export default function MemberGrid({ notify, organisation }) {
   async function download() {
     setExporting(true);
     try {
-      const name = await api.exportGrid(typeId, year);
+      const name = await api.membersWorkbook(year);
       notify(`Downloaded ${name}`);
     } catch (err) {
       notify(err.message);
@@ -73,27 +78,35 @@ export default function MemberGrid({ notify, organisation }) {
   if (types.list.length === 0) {
     return (
       <section className="sheet">
-        <h2>Member grid</h2>
-        <p>Add a monthly contribution such as ADA on the Contribution types tab, and its grid will show here.</p>
+        <h2>Who paid</h2>
+        <p>Add a contribution such as ADA on the Contribution types tab, and who paid will show here.</p>
       </section>
     );
   }
 
   const data = state.data;
-  const typeName = (types.list.find((t) => t.id === typeId) || {}).name || '';
+  const current = types.list.find((t) => t.id === typeId) || {};
+  const typeName = current.name || '';
+  const monthly = current.name ? isMonthly(current) : true;
 
   return (
     <>
       <section className="sheet no-print" aria-labelledby="grid-title">
-        <h2 id="grid-title">Member grid</h2>
-        <p className="hint">Who paid what each month. It fills itself from the payments you record on Add payment.</p>
-        <div className="field">
-          <label htmlFor="grid-type">Contribution</label>
-          <select id="grid-type" value={typeId} onChange={(e) => choose(e.target.value)}>
-            {types.list.map((t) => (
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
-          </select>
+        <h2 id="grid-title">Who paid</h2>
+        <p className="hint">Each member's contributions. It fills itself from the payments you record on Add payment.</p>
+        <div className="type-tabs" role="tablist" aria-label="Contribution">
+          {types.list.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={t.id === typeId}
+              className={t.id === typeId ? 'type-tab is-on' : 'type-tab'}
+              onClick={() => choose(t.id)}
+            >
+              {t.name}
+            </button>
+          ))}
         </div>
         <div className="month-nav">
           <button type="button" className="btn btn-quiet" onClick={() => setYear(String(Number(year) - 1))} aria-label="Previous year">
@@ -115,9 +128,10 @@ export default function MemberGrid({ notify, organisation }) {
             Print or save as PDF
           </button>
           <button type="button" className="btn btn-primary" onClick={download} disabled={!data || exporting}>
-            {exporting ? 'Preparing…' : 'Download Excel'}
+            {exporting ? 'Preparing…' : `Download all for ${year}`}
           </button>
         </div>
+        <p className="hint">The download is one Excel file with a sheet for each contribution, ADA first, ready to share.</p>
       </section>
 
       <section className="ledger member-grid-sheet" aria-labelledby="grid-print-title">
@@ -127,11 +141,43 @@ export default function MemberGrid({ notify, organisation }) {
         <h2 id="grid-print-title">
           {typeName}, {year}
         </h2>
-        <p className="hint">Amounts in shillings. A green box means a payment came in that month.</p>
+        <p className="hint">
+          {monthly
+            ? 'Amounts in shillings. A green box means a payment came in that month.'
+            : 'Amount each member gave, in shillings. Blank means nothing yet.'}
+        </p>
         {state.status === 'loading' && !data && <p className="muted">Loading…</p>}
         {state.status === 'error' && <p className="error">{state.error}</p>}
         {data && data.members.length === 0 && <p className="muted">There are no members yet.</p>}
-        {data && data.members.length > 0 && (
+        {data && data.members.length > 0 && !monthly && (
+          <table className="month-grid member-grid member-list">
+            <thead>
+              <tr>
+                <th scope="col">Member</th>
+                <th scope="col">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.members.map((m) => (
+                <tr key={m.memberId}>
+                  <th scope="row">{m.name}</th>
+                  <td className={m.total > 0 ? 'cell-paid' : 'cell-empty'}>{m.total > 0 ? formatNumber(m.total) : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row">Total</th>
+                <td>{formatNumber(data.total)}</td>
+              </tr>
+              <tr>
+                <th scope="row">Members who gave</th>
+                <td>{data.members.filter((m) => m.total > 0).length}</td>
+              </tr>
+            </tfoot>
+          </table>
+        )}
+        {data && data.members.length > 0 && monthly && (
           <div className="grid-wrap" role="region" aria-label={`${typeName} ${year}, member by month`} tabIndex={0}>
             <table className="month-grid member-grid">
               <thead>

@@ -17,7 +17,7 @@ const PAGES = [
   { id: 'add', label: 'Add payment', short: 'Add' },
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'money', label: 'Balance' },
-  { id: 'grid', label: 'ADA' },
+  { id: 'grid', label: 'Who paid' },
   { id: 'reports', label: 'Reports' },
   { id: 'members', label: 'Members' },
   { id: 'types', label: 'Contribution types', short: 'Types' },

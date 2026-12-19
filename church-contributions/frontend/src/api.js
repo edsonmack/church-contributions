@@ -149,6 +149,8 @@ export const api = {
   exportGrid: (contributionTypeId, year) =>
     download(`/reports/grid/export?contributionTypeId=${encodeURIComponent(contributionTypeId)}&year=${year}`),
 
+  membersWorkbook: (year) => download(`/reports/members-workbook?year=${year}`),
+
   // Money out and the account balance. A pot id is a contribution type id, or "general".
   balance: () => request('GET', '/money/balance'),
   pot: (id) => request('GET', `/money/pots/${encodeURIComponent(id)}`),
