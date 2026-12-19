@@ -103,7 +103,7 @@ p {
 .app {
   max-width: 1040px;
   margin: 0 auto;
-  padding: 0 16px 48px;
+  padding: 0 16px 112px;
 }
 
 .topbar {
@@ -615,17 +615,18 @@ textarea::placeholder {
   border-bottom: 2px solid var(--rule);
 }
 
-/* On a phone the three tabs share the width and wrap onto two lines, so none is cut off. */
+/* The main tabs share the width in one row, on a phone too. */
 .tab {
   flex: 1 1 0;
-  min-height: 52px;
+  min-height: 48px;
   margin-bottom: -2px;
-  padding: 6px 2px;
+  padding: 6px 4px;
   font: inherit;
   font-size: 0.95rem;
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.2;
   text-align: center;
+  white-space: nowrap;
   color: var(--muted);
   background: none;
   border: 0;
@@ -633,24 +634,11 @@ textarea::placeholder {
   cursor: pointer;
 }
 
-.tab-full {
-  display: none;
-}
-
 @media (min-width: 600px) {
   .tab {
     flex: none;
-    padding: 10px 14px;
+    padding: 10px 18px;
     font-size: inherit;
-    white-space: nowrap;
-  }
-
-  .tab-full {
-    display: inline;
-  }
-
-  .tab-short {
-    display: none;
   }
 }
 
@@ -1379,8 +1367,8 @@ a.btn-link {
   position: fixed;
   left: 12px;
   right: 12px;
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-  z-index: 50;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  z-index: 60;
   padding: 14px 16px;
   border: 0;
   border-radius: 12px;
@@ -1395,5 +1383,124 @@ a.btn-link {
 @media print {
   .update-bar {
     display: none;
+  }
+}
+
+/* ---------- Name menu and the Add payment button ---------- */
+
+.topbar {
+  flex-wrap: nowrap;
+}
+
+.user-menu {
+  position: relative;
+  flex: none;
+}
+
+.user-menu-button {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 6px;
+  align-items: center;
+  text-align: right;
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--text);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.user-menu-name {
+  font-weight: 700;
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-menu-role {
+  grid-row: 2;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.user-menu-caret {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  color: var(--muted);
+}
+
+.user-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  min-width: 13rem;
+  padding: 6px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  box-shadow: 0 10px 28px var(--shadow);
+  display: grid;
+}
+
+.user-menu-item {
+  text-align: left;
+  padding: 12px 12px;
+  font: inherit;
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.user-menu-item:hover,
+.user-menu-item[aria-current='page'] {
+  background: var(--rule-soft);
+}
+
+.user-menu-item[aria-current='page'] {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.user-menu-item.is-signout {
+  margin-top: 4px;
+  border-top: 1px solid var(--rule-soft);
+  border-radius: 0 0 8px 8px;
+  color: var(--void);
+}
+
+.fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 20px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--on-ink);
+  background: var(--ink);
+  border: 0;
+  border-radius: 999px;
+  box-shadow: 0 8px 22px var(--shadow);
+  cursor: pointer;
+}
+
+.fab span {
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+@media print {
+  .fab,
+  .user-menu {
+    display: none !important;
   }
 }
