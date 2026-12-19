@@ -80,6 +80,7 @@ export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0 }) 
   const [report, setReport] = useState({ status: 'idle', data: null, error: '' });
   const [reloadKey, setReloadKey] = useState(0);
   const [openMember, setOpenMember] = useState(null); // whose payments are showing
+  const [show, setShow] = useState('UNPAID'); // which group of members the list shows
 
   // Only types with a usual amount can be compared against what people paid.
   useEffect(() => {
@@ -211,19 +212,45 @@ export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0 }) 
           <p className="mt-3 text-muted">There are no active members yet. Add them from Members in the menu.</p>
         )}
 
-        {data &&
-          GROUPS.map((g) => {
-            const rows = data.members.filter((m) => m.status === g.status);
-            if (rows.length === 0) return null;
-            return (
-              <div key={g.status} className={report.status === 'loading' ? 'mt-4 opacity-60' : 'mt-4'}>
-                <h3 className="m-0 flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-muted">
+        {data && data.members.length > 0 && (
+          <div role="group" aria-label="Show members who" className="mt-3 flex gap-1 rounded-xl border border-rule-soft bg-desk p-1">
+            {GROUPS.filter((g) => g.status !== 'PARTIAL' || data.members.some((m) => m.status === 'PARTIAL')).map((g) => {
+              const n = data.members.filter((m) => m.status === g.status).length;
+              return (
+                <button
+                  key={g.status}
+                  type="button"
+                  aria-pressed={show === g.status}
+                  onClick={() => {
+                    setShow(g.status);
+                    setOpenMember(null);
+                  }}
+                  className={cn(
+                    'flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border-0 px-2 text-sm font-semibold transition-colors',
+                    show === g.status ? 'bg-ink text-on-ink' : 'bg-transparent text-muted hover:text-fg'
+                  )}
+                >
                   {g.title}
-                  <span className={cn('rounded-full px-2 py-0.5 text-xs normal-case tracking-normal', g.badge)}>
-                    {rows.length}
-                  </span>
-                </h3>
-                <ul className="m-0 mt-1 list-none p-0">
+                  <span className={cn('rounded-full px-1.5 text-xs', show === g.status ? 'bg-on-ink/20' : g.badge)}>{n}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {data &&
+          GROUPS.filter((g) => g.status === show).map((g) => {
+            const rows = data.members.filter((m) => m.status === g.status);
+            if (rows.length === 0) {
+              return (
+                <p key={g.status} className="mt-4 text-muted">
+                  Nobody is {g.title.toLowerCase()} for {monthLabel(shownMonth)}.
+                </p>
+              );
+            }
+            return (
+              <div key={g.status} className={report.status === 'loading' ? 'mt-2 opacity-60' : 'mt-2'}>
+                <ul className="m-0 list-none p-0">
                   {rows.map((m) => (
                     <li key={m.memberId} className="border-t border-rule-soft py-2.5 first:border-t-0">
                       <div className="flex items-center justify-between gap-3">

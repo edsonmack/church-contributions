@@ -19,7 +19,6 @@ import Team from './Team.jsx';
 import ContributionTypes from './ContributionTypes.jsx';
 import Money from './Money.jsx';
 import Incoming from './Incoming.jsx';
-import MemberGrid from './MemberGrid.jsx';
 import Admin from './Admin.jsx';
 import Account from './Account.jsx';
 
@@ -31,7 +30,6 @@ const PAGES = [
   { id: 'add', label: 'Add payment', place: 'button' },
   { id: 'dashboard', label: 'Dashboard', place: 'tab' },
   { id: 'money', label: 'Balance', feature: 'money', place: 'tab' },
-  { id: 'grid', label: 'Who paid', feature: 'whoPaid', place: 'tab' },
   { id: 'reports', label: 'Reports', feature: 'reports', place: 'tab' },
   { id: 'members', label: 'Members', place: 'menu' },
   { id: 'types', label: 'Contribution types', place: 'menu' },
@@ -204,13 +202,15 @@ export default function Shell({ user, organisation, onSignOut }) {
           </>
         )}
         {page === 'money' && !off.includes('money') && <Money role={user.role} notify={notify} refreshKey={refreshKey} />}
-        {page === 'grid' && !off.includes('whoPaid') && (
-          <MemberGrid notify={notify} organisation={organisation} canDownload={!off.includes('downloads')} />
-        )}
         {page === 'admin' && user.isAdmin && <Admin notify={notify} />}
         {page === 'account' && <Account user={user} notify={notify} />}
         {page === 'reports' && !off.includes('reports') && (
-          <Reports notify={notify} canDownload={!off.includes('downloads')} showExpenses={!off.includes('money')} />
+          <Reports
+            notify={notify}
+            canDownload={!off.includes('downloads')}
+            canWorkbook={!off.includes('whoPaid')}
+            showExpenses={!off.includes('money')}
+          />
         )}
         {page === 'members' && <Members notify={notify} />}
         {page === 'team' && user.role === 'OWNER' && <Team me={user} notify={notify} />}

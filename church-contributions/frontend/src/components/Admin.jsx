@@ -4,7 +4,7 @@ import { formatTZS } from '../format.js';
 
 const PAGE_LABELS = {
   money: 'Balance and expenses',
-  whoPaid: 'Who paid',
+  whoPaid: 'Every-member Excel file',
   reports: 'Reports',
   downloads: 'Excel downloads',
 };
