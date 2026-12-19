@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
+import { niceName } from '../names.js';
 import { formatDay, formatNumber, formatTZS, lastDayOfMonth, monthLabel, shiftMonth, todayTZ } from '../format.js';
 
 // Money that came in during one month: the total, a line per contribution type and the latest payments.
@@ -129,12 +130,4 @@ function Amount({ n }) {
 
 function plural(n) {
   return n === 1 ? '1 payment' : `${n} payments`;
-}
-
-// Names typed in capitals read better in title case. Display only; nothing stored changes.
-// Short all-capital words such as ADA stay as they are when they stand alone.
-function niceName(name) {
-  if (!name || /[a-z]/.test(name)) return name;
-  if (/^[A-Z]{2,4}$/.test(name.trim())) return name;
-  return name.toLowerCase().replace(/(^|[\s\-(/.])(\p{L})/gu, (m, sep, ch) => sep + ch.toUpperCase());
 }
