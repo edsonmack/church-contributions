@@ -151,6 +151,12 @@ export const api = {
 
   membersWorkbook: (year) => download(`/reports/members-workbook?year=${year}`),
 
+  changePassword: (currentPassword, newPassword) =>
+    request('POST', '/auth/change-password', { currentPassword, newPassword }),
+  adminSpaces: () => request('GET', '/admin/spaces'),
+  addSpace: (body) => request('POST', '/admin/spaces', body),
+  updateSpace: (id, body) => request('PATCH', `/admin/spaces/${encodeURIComponent(id)}`, body),
+
   // Money out and the account balance. A pot id is a contribution type id, or "general".
   balance: () => request('GET', '/money/balance'),
   pot: (id) => request('GET', `/money/pots/${encodeURIComponent(id)}`),

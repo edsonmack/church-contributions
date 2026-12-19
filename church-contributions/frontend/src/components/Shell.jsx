@@ -10,29 +10,42 @@ import Team from './Team.jsx';
 import ContributionTypes from './ContributionTypes.jsx';
 import Money, { BalanceSummary } from './Money.jsx';
 import MemberGrid from './MemberGrid.jsx';
+import Admin from './Admin.jsx';
+import Account from './Account.jsx';
 
 const ROLE_LABELS = { OWNER: 'Treasurer', ASSISTANT: 'Assistant', MEMBER: 'Member' };
 
 const PAGES = [
   { id: 'add', label: 'Add payment', short: 'Add' },
   { id: 'dashboard', label: 'Dashboard' },
-  { id: 'money', label: 'Balance' },
-  { id: 'grid', label: 'Who paid' },
-  { id: 'reports', label: 'Reports' },
+  { id: 'money', label: 'Balance', feature: 'money' },
+  { id: 'grid', label: 'Who paid', feature: 'whoPaid' },
+  { id: 'reports', label: 'Reports', feature: 'reports' },
   { id: 'members', label: 'Members' },
   { id: 'types', label: 'Contribution types', short: 'Types' },
   // Reached from the header, and only for the treasurer, so the tab row stays short on a phone.
   { id: 'team', label: 'Team', ownerOnly: true, hidden: true },
+  { id: 'admin', label: 'Groups', adminOnly: true, hidden: true },
+  { id: 'account', label: 'Password', hidden: true },
 ];
 
+// A page is shown unless the main admin switched its feature off for this group.
+function allowed(p, user, off) {
+  if (p.ownerOnly && user.role !== 'OWNER') return false;
+  if (p.adminOnly && !user.isAdmin) return false;
+  if (p.feature && off.includes(p.feature)) return false;
+  return true;
+}
+
 // The address ends in #members or #types, so a refresh keeps you on the same screen.
-function readPage(role) {
+function readPage(user, off) {
   const id = window.location.hash.replace('#', '');
-  return PAGES.some((p) => p.id === id && (!p.ownerOnly || role === 'OWNER')) ? id : 'add';
+  return PAGES.some((p) => p.id === id && allowed(p, user, off)) ? id : 'add';
 }
 
 export default function Shell({ user, organisation, onSignOut }) {
-  const [page, setPage] = useState(() => readPage(user.role));
+  const off = (organisation && organisation.disabledPages) || [];
+  const [page, setPage] = useState(() => readPage(user, off));
   const [prefill, setPrefill] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -79,6 +92,16 @@ export default function Shell({ user, organisation, onSignOut }) {
         <div className="who">
           <span className="who-name">{user.name}</span>
           <span className="who-role">{ROLE_LABELS[user.role] || user.role}</span>
+          {user.isAdmin && (
+            <button
+              type="button"
+              className="btn btn-quiet"
+              aria-current={page === 'admin' ? 'page' : undefined}
+              onClick={() => goTo('admin')}
+            >
+              Groups
+            </button>
+          )}
           {user.role === 'OWNER' && (
             <button
               type="button"
@@ -89,12 +112,20 @@ export default function Shell({ user, organisation, onSignOut }) {
               Team
             </button>
           )}
+          <button
+            type="button"
+            className="btn btn-quiet"
+            aria-current={page === 'account' ? 'page' : undefined}
+            onClick={() => goTo('account')}
+          >
+            Password
+          </button>
           <button type="button" className="btn btn-quiet" onClick={onSignOut}>Sign out</button>
         </div>
       </header>
 
       <nav className="tabs" aria-label="Sections">
-        {PAGES.filter((p) => !p.hidden).map((p) => (
+        {PAGES.filter((p) => !p.hidden && allowed(p, user, off)).map((p) => (
           <button
             key={p.id}
             type="button"
@@ -130,13 +161,19 @@ export default function Shell({ user, organisation, onSignOut }) {
         )}
         {page === 'dashboard' && (
           <>
-            <BalanceSummary onOpen={() => goTo('money')} refreshKey={refreshKey} />
+            {!off.includes('money') && <BalanceSummary onOpen={() => goTo('money')} refreshKey={refreshKey} />}
             <Dashboard notify={notify} onRecord={recordFor} onVoid={setVoiding} refreshKey={refreshKey} />
           </>
         )}
-        {page === 'money' && <Money role={user.role} notify={notify} refreshKey={refreshKey} />}
-        {page === 'grid' && <MemberGrid notify={notify} organisation={organisation} />}
-        {page === 'reports' && <Reports notify={notify} />}
+        {page === 'money' && !off.includes('money') && <Money role={user.role} notify={notify} refreshKey={refreshKey} />}
+        {page === 'grid' && !off.includes('whoPaid') && (
+          <MemberGrid notify={notify} organisation={organisation} canDownload={!off.includes('downloads')} />
+        )}
+        {page === 'admin' && user.isAdmin && <Admin notify={notify} />}
+        {page === 'account' && <Account user={user} notify={notify} />}
+        {page === 'reports' && !off.includes('reports') && (
+          <Reports notify={notify} canDownload={!off.includes('downloads')} showExpenses={!off.includes('money')} />
+        )}
         {page === 'members' && <Members notify={notify} />}
         {page === 'team' && user.role === 'OWNER' && <Team me={user} notify={notify} />}
         {page === 'types' && <ContributionTypes role={user.role} notify={notify} />}

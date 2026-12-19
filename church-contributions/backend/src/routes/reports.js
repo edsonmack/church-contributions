@@ -1,7 +1,7 @@
 const express = require('express');
 const prisma = require('../db');
 const config = require('../config');
-const { requireAuth, requireRole } = require('../middleware/auth');
+const { requireAuth, requireRole, requirePage } = require('../middleware/auth');
 const { clean, todayInZone } = require('../validate');
 const { logAudit } = require('../audit');
 
@@ -266,7 +266,7 @@ router.get('/monthly', async (req, res, next) => {
 // Money collected in a period, split by contribution type and by payment method.
 // GET /api/reports/summary?month=2026-11    or    ?year=2026   (defaults to this month)
 // With ?year=, also returns the total for each month of that year.
-router.get('/summary', async (req, res, next) => {
+router.get('/summary', requirePage('reports'), async (req, res, next) => {
   try {
     const orgId = req.user.organisationId;
     const monthParam = clean(req.query.month);
@@ -331,19 +331,28 @@ async function memberGrid(orgId, type, year) {
   // Everyone active, plus anyone deactivated since who paid this year.
   const active = await prisma.member.findMany({
     where: { organisationId: orgId, active: true },
-    select: { id: true, name: true },
+    select: { id: true, name: true, memberNumber: true },
   });
   const activeIds = new Set(active.map((m) => m.id));
   const extraIds = [...cells.keys()].filter((id) => !activeIds.has(id));
   const extra = extraIds.length
-    ? await prisma.member.findMany({ where: { organisationId: orgId, id: { in: extraIds } }, select: { id: true, name: true } })
+    ? await prisma.member.findMany({
+        where: { organisationId: orgId, id: { in: extraIds } },
+        select: { id: true, name: true, memberNumber: true },
+      })
     : [];
 
   const members = [...active, ...extra]
     .map((m) => {
       const row = cells.get(m.id) || {};
       const amounts = months.map((mo) => row[mo] || 0);
-      return { memberId: m.id, name: m.name, amounts, total: amounts.reduce((a, b) => a + b, 0) };
+      return {
+        memberId: m.id,
+        memberNumber: m.memberNumber,
+        name: m.name,
+        amounts,
+        total: amounts.reduce((a, b) => a + b, 0),
+      };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -381,7 +390,7 @@ async function gridInput(req, res) {
 }
 
 // GET /api/reports/grid?contributionTypeId=...&year=2026
-router.get('/grid', async (req, res, next) => {
+router.get('/grid', requirePage('whoPaid'), async (req, res, next) => {
   try {
     const input = await gridInput(req, res);
     if (!input) return;
@@ -431,7 +440,7 @@ function styleHeader(row) {
 // GET /api/reports/export?month=2026-11    or    ?year=2026
 // An Excel file with a summary, every payment in the period (voided ones marked), and for a month
 // also who has paid or still owes for each contribution that has a usual amount.
-router.get('/export', async (req, res, next) => {
+router.get('/export', requirePage('reports'), requirePage('downloads'), async (req, res, next) => {
   try {
     const orgId = req.user.organisationId;
     const monthParam = clean(req.query.month);
@@ -769,7 +778,7 @@ router.get('/export', async (req, res, next) => {
 });
 
 // GET /api/reports/grid/export?contributionTypeId=...&year=2026   The member grid as an Excel file to share.
-router.get('/grid/export', async (req, res, next) => {
+router.get('/grid/export', requirePage('whoPaid'), requirePage('downloads'), async (req, res, next) => {
   try {
     const input = await gridInput(req, res);
     if (!input) return;
@@ -786,7 +795,7 @@ router.get('/grid/export', async (req, res, next) => {
     ws.addRow([org ? org.name : '']).font = { bold: true, size: 14, color: { argb: INK } };
     ws.addRow([`${grid.contributionType.name}, ${grid.year}: amount paid by each member, month by month (TZS)`]).font = { size: 12 };
     ws.addRow([`Prepared ${tanzaniaTime(new Date())} (Tanzania time)`]).font = { italic: true, color: { argb: 'FF666666' } };
-    const header = ws.addRow(['#', 'Member', ...grid.months.map((m) => monthName(m).slice(0, 3)), 'Total']);
+    const header = ws.addRow(['No.', 'Member', ...grid.months.map((m) => monthName(m).slice(0, 3)), 'Total']);
     styleHeader(header);
     ws.getColumn(1).width = 5;
     ws.getColumn(2).width = 28;
@@ -795,7 +804,7 @@ router.get('/grid/export', async (req, res, next) => {
 
     const GREEN = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD7F0E1' } };
     grid.members.forEach((m, i) => {
-      const row = ws.addRow([i + 1, m.name, ...m.amounts.map((a) => (a > 0 ? a : null)), m.total || null]);
+      const row = ws.addRow([m.memberNumber || i + 1, m.name, ...m.amounts.map((a) => (a > 0 ? a : null)), m.total || null]);
       m.amounts.forEach((a, j) => {
         const cell = row.getCell(3 + j);
         cell.numFmt = TZS_FORMAT;
@@ -836,7 +845,7 @@ const isMonthlyGrid = (type) => /^ADA\b/i.test(type.name.trim()) && !type.startM
 // GET /api/reports/members-workbook?year=2026
 // One Excel file to share with members: a sheet per contribution with payments that year, ADA first.
 // ADA: members down the side, months across. Others: members down the side, one amount each.
-router.get('/members-workbook', async (req, res, next) => {
+router.get('/members-workbook', requirePage('whoPaid'), requirePage('downloads'), async (req, res, next) => {
   try {
     const orgId = req.user.organisationId;
     const year = clean(req.query.year) || todayInZone(config.timezone).slice(0, 4);
@@ -880,11 +889,11 @@ router.get('/members-workbook', async (req, res, next) => {
       ws.getColumn(2).width = 28;
 
       if (monthly) {
-        styleHeader(ws.addRow(['#', 'Member', ...grid.months.map((m) => monthName(m).slice(0, 3)), 'Total']));
+        styleHeader(ws.addRow(['No.', 'Member', ...grid.months.map((m) => monthName(m).slice(0, 3)), 'Total']));
         for (let c = 3; c <= 14; c += 1) ws.getColumn(c).width = 10;
         ws.getColumn(15).width = 13;
         grid.members.forEach((m, i) => {
-          const row = ws.addRow([i + 1, m.name, ...m.amounts.map((a) => (a > 0 ? a : null)), m.total || null]);
+          const row = ws.addRow([m.memberNumber || i + 1, m.name, ...m.amounts.map((a) => (a > 0 ? a : null)), m.total || null]);
           m.amounts.forEach((a, j) => {
             const cell = row.getCell(3 + j);
             cell.numFmt = TZS_FORMAT;
@@ -899,10 +908,10 @@ router.get('/members-workbook', async (req, res, next) => {
         for (let c = 3; c <= 15; c += 1) totals.getCell(c).numFmt = TZS_FORMAT;
         ws.addRow(['', 'Members who paid', ...grid.monthPayers]).font = { italic: true };
       } else {
-        styleHeader(ws.addRow(['#', 'Member', 'Amount (TZS)']));
+        styleHeader(ws.addRow(['No.', 'Member', 'Amount (TZS)']));
         ws.getColumn(3).width = 16;
         grid.members.forEach((m, i) => {
-          const row = ws.addRow([i + 1, m.name, m.total || null]);
+          const row = ws.addRow([m.memberNumber || i + 1, m.name, m.total || null]);
           row.getCell(3).numFmt = TZS_FORMAT;
           if (m.total > 0) row.getCell(3).fill = GREEN;
         });

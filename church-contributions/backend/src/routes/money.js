@@ -1,7 +1,7 @@
 const express = require('express');
 const prisma = require('../db');
 const config = require('../config');
-const { requireAuth, requireRole } = require('../middleware/auth');
+const { requireAuth, requireRole, requirePage } = require('../middleware/auth');
 const { clean, parseAmount, todayInZone, parseDateOnly } = require('../validate');
 const { logAudit } = require('../audit');
 
@@ -10,7 +10,7 @@ const router = express.Router();
 // Money out and the account balance.
 // Treasurer and assistant can see balances and add expenses. Only the treasurer voids expenses,
 // moves money between pots and sets the opening balance.
-router.use(requireAuth, requireRole('OWNER', 'ASSISTANT'));
+router.use(requireAuth, requireRole('OWNER', 'ASSISTANT'), requirePage('money'));
 
 const GENERAL = 'general'; // the id used in addresses for the General fund
 const isoDate = (d) => (d ? d.toISOString().slice(0, 10) : null);

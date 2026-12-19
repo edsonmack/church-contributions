@@ -9,7 +9,7 @@ const isMonthly = (t) => /^ADA\b/i.test(t.name.trim()) && !t.startMonth;
 
 // Who paid what, month by month, for one contribution (ADA by default). Read only: it fills itself
 // from the payments recorded on Add payment. A green box shows the amount paid that month.
-export default function MemberGrid({ notify, organisation }) {
+export default function MemberGrid({ notify, organisation, canDownload = true }) {
   const thisYear = todayTZ().slice(0, 4);
   const [types, setTypes] = useState({ status: 'loading', list: [], error: '' });
   const [typeId, setTypeId] = useState('');
@@ -127,11 +127,15 @@ export default function MemberGrid({ notify, organisation }) {
           <button type="button" className="btn btn-quiet" onClick={() => window.print()} disabled={!data}>
             Print or save as PDF
           </button>
-          <button type="button" className="btn btn-primary" onClick={download} disabled={!data || exporting}>
-            {exporting ? 'Preparing…' : `Download all for ${year}`}
-          </button>
+          {canDownload && (
+            <button type="button" className="btn btn-primary" onClick={download} disabled={!data || exporting}>
+              {exporting ? 'Preparing…' : `Download all for ${year}`}
+            </button>
+          )}
         </div>
-        <p className="hint">The download is one Excel file with a sheet for each contribution, ADA first, ready to share.</p>
+        {canDownload && (
+          <p className="hint">The download is one Excel file with a sheet for each contribution, ADA first, ready to share.</p>
+        )}
       </section>
 
       <section className="ledger member-grid-sheet" aria-labelledby="grid-print-title">
@@ -160,7 +164,10 @@ export default function MemberGrid({ notify, organisation }) {
             <tbody>
               {data.members.map((m) => (
                 <tr key={m.memberId}>
-                  <th scope="row">{m.name}</th>
+                  <th scope="row">
+                    {m.memberNumber ? <span className="member-no">{m.memberNumber}</span> : null}
+                    {m.name}
+                  </th>
                   <td className={m.total > 0 ? 'cell-paid' : 'cell-empty'}>{m.total > 0 ? formatNumber(m.total) : ''}</td>
                 </tr>
               ))}
@@ -192,7 +199,10 @@ export default function MemberGrid({ notify, organisation }) {
               <tbody>
                 {data.members.map((m) => (
                   <tr key={m.memberId}>
-                    <th scope="row">{m.name}</th>
+                    <th scope="row">
+                      {m.memberNumber ? <span className="member-no">{m.memberNumber}</span> : null}
+                      {m.name}
+                    </th>
                     {m.amounts.map((a, i) => (
                       <td
                         key={data.months[i]}
