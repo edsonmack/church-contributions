@@ -193,18 +193,22 @@ function OpeningBalance({ pot, onSaved, notify }) {
   );
 }
 
-// Moves the shortfall from the General fund into a pot, or a pot's leftover back to the General fund.
-function MoveButton({ pot, generalBalance, onDone, notify }) {
+// Covers a pot's shortfall from another pot of your choice (ADA first when it has its own pot,
+// otherwise the General fund), or moves a pot's leftover back to the General fund.
+function MoveButton({ pot, sources, onDone, notify }) {
+  const options = sources.filter((p) => p.id !== pot.id);
+  const preferred =
+    options.find((p) => /^ADA\b/i.test(p.name.trim())) || options.find((p) => p.id === 'general') || options[0];
   const [confirming, setConfirming] = useState(false);
+  const [fromId, setFromId] = useState(preferred ? preferred.id : 'general');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const cover = pot.balance < 0;
   const amount = Math.abs(pot.balance);
   if (pot.kind !== 'OWN' || amount === 0) return null;
 
-  const text = cover
-    ? `Cover the ${formatTZS(amount)} shortfall from the General fund`
-    : `Move the ${formatTZS(amount)} left over to the General fund`;
+  const from = options.find((p) => p.id === fromId) || { id: 'general', name: 'General fund', balance: 0 };
+  const text = cover ? `Cover the ${formatTZS(amount)} shortfall` : `Move the ${formatTZS(amount)} left over to the General fund`;
 
   async function go() {
     setBusy(true);
@@ -212,10 +216,10 @@ function MoveButton({ pot, generalBalance, onDone, notify }) {
     try {
       await api.moveMoney(
         cover
-          ? { fromPotId: 'general', toPotId: pot.id, amount, note: `General fund covered the ${pot.name} shortfall` }
+          ? { fromPotId: from.id, toPotId: pot.id, amount, note: `${from.name} covered the ${pot.name} shortfall` }
           : { fromPotId: pot.id, toPotId: 'general', amount, note: `${pot.name} leftover moved to the General fund` }
       );
-      notify(cover ? `General fund covered ${formatTZS(amount)} for ${pot.name}` : `Moved ${formatTZS(amount)} to the General fund`);
+      notify(cover ? `${from.name} covered ${formatTZS(amount)} for ${pot.name}` : `Moved ${formatTZS(amount)} to the General fund`);
       setConfirming(false);
       onDone();
     } catch (err) {
@@ -234,10 +238,26 @@ function MoveButton({ pot, generalBalance, onDone, notify }) {
   }
   return (
     <div className="row-edit">
-      <p>
-        {text}?
-        {cover && generalBalance < amount && ` The General fund holds ${formatTZS(generalBalance)}, so it will go below zero.`}
-      </p>
+      {cover ? (
+        <div className="field">
+          <label htmlFor="cover-from">Take the {formatTZS(amount)} from</label>
+          <select id="cover-from" value={from.id} onChange={(e) => setFromId(e.target.value)}>
+            {options.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} (holds {formatTZS(p.balance)})
+              </option>
+            ))}
+          </select>
+          {from.balance < amount && (
+            <p className="hint">{from.name} holds {formatTZS(from.balance)}, so it will go below zero.</p>
+          )}
+          {!options.some((p) => /^ADA\b/i.test(p.name.trim())) && (
+            <p className="hint">To take it from ADA, give ADA its own pot on Contribution types first.</p>
+          )}
+        </div>
+      ) : (
+        <p>{text}?</p>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="row-edit-actions">
         <button type="button" className="btn btn-quiet" onClick={() => setConfirming(false)} disabled={busy}>Cancel</button>
@@ -247,7 +267,7 @@ function MoveButton({ pot, generalBalance, onDone, notify }) {
   );
 }
 
-function PotView({ potId, generalBalance, isOwner, onBack, onChanged, notify }) {
+function PotView({ potId, sources, isOwner, onBack, onChanged, notify }) {
   const [state, setState] = useState({ status: 'loading', data: null, error: '' });
   const [voiding, setVoiding] = useState(null); // { kind: 'expense' | 'move', id }
   const [reloadKey, setReloadKey] = useState(0);
@@ -294,7 +314,7 @@ function PotView({ potId, generalBalance, isOwner, onBack, onChanged, notify }) 
         {pot.kind === 'OWN' && pot.budget && pot.spent > pot.budget && (
           <p className="hint">Spending is {formatTZS(pot.spent - pot.budget)} over the budget.</p>
         )}
-        {isOwner && <MoveButton pot={pot} generalBalance={generalBalance} onDone={reload} notify={notify} />}
+        {isOwner && <MoveButton pot={pot} sources={sources} onDone={reload} notify={notify} />}
         {isOwner && pot.kind === 'GENERAL' && <OpeningBalance pot={pot} onSaved={reload} notify={notify} />}
       </section>
 
@@ -449,7 +469,7 @@ export default function Money({ role, notify, refreshKey = 0 }) {
     return (
       <PotView
         potId={potId}
-        generalBalance={general.balance}
+        sources={[general, ...pots]}
         isOwner={isOwner}
         onBack={() => setPotId(null)}
         onChanged={changed}
