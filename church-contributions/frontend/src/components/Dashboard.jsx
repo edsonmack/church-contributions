@@ -74,7 +74,7 @@ function PaymentsOf({ member, typeId, month, tied, refreshKey, onVoid }) {
   );
 }
 
-export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0, orgId }) {
+export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0, orgId, savedCollectorLine = '' }) {
   const thisMonth = todayTZ().slice(0, 7);
   const [types, setTypes] = useState({ status: 'loading', list: [], error: '' });
   const [typeId, setTypeId] = useState('');
@@ -83,7 +83,8 @@ export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0, or
   const [reloadKey, setReloadKey] = useState(0);
   const [openMember, setOpenMember] = useState(null); // whose payments are showing
   const [show, setShow] = useState('UNPAID'); // which group of members the list shows
-  const [collectorLine, setCollectorLine] = useState(() => loadCollectorLine(orgId));
+  const [collectorLine, setCollectorLine] = useState(() => loadCollectorLine(orgId) || savedCollectorLine);
+  const [savedLine, setSavedLine] = useState(savedCollectorLine || '');
   const [lineOpen, setLineOpen] = useState(false);
 
   // Only types with a usual amount can be compared against what people paid.
@@ -126,6 +127,19 @@ export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0, or
     setTypeId(id);
     setOpenMember(null);
     saveLastType(id);
+  }
+
+  // Saved for the whole group, so everyone gets the same line; a copy is kept on this phone too.
+  async function saveLine() {
+    saveCollectorLine(orgId, collectorLine);
+    if (collectorLine.trim() === savedLine.trim()) return;
+    try {
+      const { adaCollectorLine } = await api.saveAdaCollectorLine(collectorLine);
+      setSavedLine(adaCollectorLine || '');
+      notify('Collector and M-PESA line saved');
+    } catch (err) {
+      notify(err.message);
+    }
   }
 
   async function copyAda() {
@@ -247,11 +261,11 @@ export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0, or
                   rows={2}
                   value={collectorLine}
                   onChange={(e) => setCollectorLine(e.target.value)}
-                  onBlur={() => saveCollectorLine(orgId, collectorLine)}
+                  onBlur={saveLine}
                   placeholder="Collector's name and M-PESA number, as you want it in the message"
                   className="w-full rounded-xl border border-field-border bg-field p-3 text-base text-fg"
                 />
-                <p className="m-0 mt-1 text-sm text-muted">Kept on this phone for next month.</p>
+                <p className="m-0 mt-1 text-sm text-muted">Saved for the group and used every month.</p>
               </div>
             )}
           </div>

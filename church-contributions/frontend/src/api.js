@@ -151,6 +151,7 @@ export const api = {
   exportGrid: (contributionTypeId, year) =>
     download(`/reports/grid/export?contributionTypeId=${encodeURIComponent(contributionTypeId)}&year=${year}`),
 
+  saveAdaCollectorLine: (line) => request('PUT', '/auth/ada-collector-line', { line }),
   membersWorkbook: (year) => download(`/reports/members-workbook?year=${year}`),
 
   changePassword: (currentPassword, newPassword) =>

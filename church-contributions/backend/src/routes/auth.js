@@ -126,9 +126,26 @@ router.get('/me', requireAuth, async (req, res, next) => {
   try {
     const organisation = await prisma.organisation.findUnique({
       where: { id: req.user.organisationId },
-      select: { id: true, name: true, type: true, disabledPages: true },
+      select: { id: true, name: true, type: true, disabledPages: true, adaCollectorLine: true },
     });
     res.json({ user: req.user, organisation });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// The collector and M-PESA line for the monthly ADA message. Treasurer or assistant treasurer.
+router.put('/ada-collector-line', requireAuth, async (req, res, next) => {
+  try {
+    if (!['OWNER', 'ASSISTANT'].includes(req.user.role)) return res.status(403).json({ error: 'Not allowed' });
+    const raw = req.body && typeof req.body.line === 'string' ? req.body.line : '';
+    const line = raw.replace(/\r/g, '').trim().slice(0, 300);
+    const organisation = await prisma.organisation.update({
+      where: { id: req.user.organisationId },
+      data: { adaCollectorLine: line || null },
+      select: { adaCollectorLine: true },
+    });
+    res.json(organisation);
   } catch (err) {
     next(err);
   }
