@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
 import { api } from '../api.js';
 import QuickAdd from './QuickAdd.jsx';
 import RecentPayments from './RecentPayments.jsx';
@@ -47,59 +56,42 @@ function readPage(user, off) {
 
 // Your name at the top right. Opens a short menu with the less used pages and Sign out.
 function UserMenu({ user, items, current, onPick, onSignOut }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const close = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
-    };
-    const esc = (e) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', esc);
-    };
-  }, [open]);
-
   return (
-    <div className="user-menu" ref={ref}>
-      <button
-        type="button"
-        className="user-menu-button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <span className="user-menu-name">{user.name}</span>
-        <span className="user-menu-role">{ROLE_LABELS[user.role] || user.role}</span>
-        <span className="user-menu-caret" aria-hidden="true">▾</span>
-      </button>
-      {open && (
-        <div className="user-menu-list" role="menu">
-          {items.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              role="menuitem"
-              className="user-menu-item"
-              aria-current={current === p.id ? 'page' : undefined}
-              onClick={() => {
-                setOpen(false);
-                onPick(p.id);
-              }}
-            >
-              {p.label}
-            </button>
-          ))}
-          <button type="button" role="menuitem" className="user-menu-item is-signout" onClick={onSignOut}>
-            Sign out
-          </button>
-        </div>
-      )}
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" className="h-auto min-w-0 max-w-[60%] gap-2 px-3 py-1.5 text-left">
+          <span className="flex min-w-0 flex-col items-end leading-tight">
+            <span className="max-w-full truncate text-base font-bold text-fg">{user.name}</span>
+            <span className="text-xs font-normal text-muted">{ROLE_LABELS[user.role] || user.role}</span>
+          </span>
+          <ChevronDown />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {items.map((p) => (
+          <DropdownMenuItem
+            key={p.id}
+            onSelect={() => onPick(p.id)}
+            className={current === p.id ? 'font-bold text-ink' : undefined}
+            aria-current={current === p.id ? 'page' : undefined}
+          >
+            {p.label}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={onSignOut} className="text-void">
+          Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function ChevronDown() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-muted" fill="currentColor">
+      <path d="M5.3 7.3a1 1 0 0 1 1.4 0L10 10.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 0-1.4z" />
+    </svg>
   );
 }
 
@@ -144,10 +136,12 @@ export default function Shell({ user, organisation, onSignOut }) {
 
   return (
     <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-name">Contributions</span>
-          <span className="brand-org">{organisation ? organisation.name : ''}</span>
+      <header className="flex items-center justify-between gap-3 pb-3 pt-[calc(12px+env(safe-area-inset-top,0px))]">
+        <div className="min-w-0">
+          <div className="text-2xl font-bold leading-tight text-ink">Contributions</div>
+          <div className="truncate text-xs font-semibold uppercase tracking-wider text-muted">
+            {organisation ? organisation.name : ''}
+          </div>
         </div>
         <UserMenu
           user={user}
@@ -158,24 +152,36 @@ export default function Shell({ user, organisation, onSignOut }) {
         />
       </header>
 
-      <nav className="tabs" aria-label="Sections">
-        {PAGES.filter((p) => p.place === 'tab' && allowed(p, user, off)).map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            className="tab"
-            aria-current={page === p.id ? 'page' : undefined}
-            onClick={() => goTo(p.id)}
-          >
-            {p.label}
-          </button>
-        ))}
+      <nav
+        className="sticky top-0 z-20 -mx-4 mb-4 bg-desk/95 px-4 py-2 backdrop-blur print:hidden"
+        aria-label="Sections"
+      >
+        <div className="flex gap-1 rounded-2xl border border-rule-soft bg-paper p-1">
+          {PAGES.filter((p) => p.place === 'tab' && allowed(p, user, off)).map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              aria-current={page === p.id ? 'page' : undefined}
+              onClick={() => goTo(p.id)}
+              className={cn(
+                'min-h-10 flex-1 cursor-pointer whitespace-nowrap rounded-xl border-0 px-1 text-[0.95rem] font-semibold transition-colors',
+                page === p.id ? 'bg-ink text-on-ink shadow-sm' : 'bg-transparent text-muted hover:text-fg'
+              )}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
       </nav>
 
       {page !== 'add' && (
-        <button type="button" className="fab" onClick={() => goTo('add')}>
-          <span aria-hidden="true">+</span> Add payment
-        </button>
+        <Button
+          size="lg"
+          onClick={() => goTo('add')}
+          className="fixed bottom-[calc(18px+env(safe-area-inset-bottom,0px))] right-4 z-30 h-14 rounded-full px-6 text-lg shadow-xl print:hidden"
+        >
+          <span aria-hidden="true" className="text-2xl leading-none">+</span> Add payment
+        </Button>
       )}
 
       <main className="workspace">
