@@ -66,14 +66,16 @@ function SectionTitle({ children }) {
   return <h3 className="m-0 mb-1 mt-5 text-sm font-bold uppercase tracking-wider text-muted first:mt-0">{children}</h3>;
 }
 
-// Every expense in the period, across all pots, newest first. Voided ones stay in the list, crossed out,
-// and are not counted in the total.
+// Expenses in the period, one total per contribution (pot). Tap a total to see the expenses under it.
+// Voided ones stay in the list, crossed out, and are not counted.
 function ExpensesList({ from, to, label }) {
   const [state, setState] = useState({ status: 'loading', list: [], error: '' });
+  const [open, setOpen] = useState(() => new Set());
 
   useEffect(() => {
     let cancelled = false;
     setState((s) => ({ ...s, status: 'loading', error: '' }));
+    setOpen(new Set());
     api
       .expenses(from, to)
       .then(({ expenses }) => !cancelled && setState({ status: 'ready', list: expenses, error: '' }))
@@ -83,10 +85,25 @@ function ExpensesList({ from, to, label }) {
     };
   }, [from, to]);
 
-  const live = state.list.filter((e) => !e.voidedAt);
-  const total = live.reduce((sum, e) => sum + e.amount, 0);
-  const byPot = new Map();
-  live.forEach((e) => byPot.set(e.pot.name, (byPot.get(e.pot.name) || 0) + e.amount));
+  const total = state.list.filter((e) => !e.voidedAt).reduce((sum, e) => sum + e.amount, 0);
+  const groups = new Map();
+  state.list.forEach((e) => {
+    const g = groups.get(e.pot.id) || { id: e.pot.id, name: e.pot.name, total: 0, count: 0, items: [] };
+    g.items.push(e);
+    if (!e.voidedAt) {
+      g.total += e.amount;
+      g.count += 1;
+    }
+    groups.set(e.pot.id, g);
+  });
+  const sorted = [...groups.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+  const toggle = (id) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   return (
     <Card aria-labelledby="exp-list-title">
@@ -100,37 +117,55 @@ function ExpensesList({ from, to, label }) {
         {state.status === 'ready' && state.list.length === 0 && <p className="text-muted">No expenses in {label}.</p>}
         {state.list.length > 0 && (
           <>
+            <p className="m-0 mb-1 text-sm text-muted">Tap a contribution to see its expenses.</p>
             <ul className="m-0 list-none p-0">
-              {state.list.map((e) => (
-                <li
-                  key={e.id}
-                  className={cn(
-                    'flex items-center justify-between gap-3 border-t border-rule-soft py-2.5 first:border-t-0',
-                    e.voidedAt && 'opacity-60'
-                  )}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className={cn('line-clamp-2 font-semibold text-fg', e.voidedAt && 'line-through')}>{e.note}</div>
-                    <div className="truncate text-sm text-muted">
-                      {formatDay(e.expenseDate)} · {niceName(e.pot.name)}
-                      {e.recordedBy ? ` · by ${e.recordedBy.name}` : ''}
-                    </div>
-                    {e.voidedAt && <div className="truncate text-sm text-void">Voided: {e.voidReason}</div>}
-                  </div>
-                  <Money n={e.amount} className={e.voidedAt ? 'line-through' : undefined} />
-                </li>
-              ))}
+              {sorted.map((g) => {
+                const isOpen = open.has(g.id);
+                return (
+                  <li key={g.id} className="border-t border-rule-soft first:border-t-0">
+                    <button
+                      type="button"
+                      onClick={() => toggle(g.id)}
+                      aria-expanded={isOpen}
+                      className="flex w-full cursor-pointer items-center justify-between gap-3 border-0 bg-transparent px-0 py-3 text-left font-[inherit] text-fg"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-semibold">{niceName(g.name)}</span>
+                        <span className="block text-sm text-muted">
+                          {g.count} {g.count === 1 ? 'expense' : 'expenses'}
+                          {g.items.length > g.count ? `, ${g.items.length - g.count} voided` : ''}
+                        </span>
+                      </span>
+                      <Money n={g.total} />
+                      <span aria-hidden="true" className="w-4 text-muted">{isOpen ? '▾' : '▸'}</span>
+                    </button>
+                    {isOpen && (
+                      <ul className="m-0 mb-2 list-none rounded-xl bg-desk px-3 py-1">
+                        {g.items.map((e) => (
+                          <li
+                            key={e.id}
+                            className={cn(
+                              'flex items-center justify-between gap-3 border-t border-rule-soft py-2 first:border-t-0',
+                              e.voidedAt && 'opacity-60'
+                            )}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className={cn('line-clamp-2 font-semibold text-fg', e.voidedAt && 'line-through')}>{e.note}</div>
+                              <div className="truncate text-sm text-muted">
+                                {formatDay(e.expenseDate)}
+                                {e.recordedBy ? ` · by ${e.recordedBy.name}` : ''}
+                              </div>
+                              {e.voidedAt && <div className="truncate text-sm text-void">Voided: {e.voidReason}</div>}
+                            </div>
+                            <Money n={e.amount} className={e.voidedAt ? 'line-through' : undefined} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
-            {byPot.size > 1 && (
-              <div className="mt-3 rounded-xl bg-desk px-3 py-2">
-                {[...byPot.entries()].map(([name, amount]) => (
-                  <div key={name} className="flex justify-between gap-3 py-1 text-sm">
-                    <span className="min-w-0 truncate text-muted">{niceName(name)}</span>
-                    <Money n={amount} />
-                  </div>
-                ))}
-              </div>
-            )}
             <div className="mt-3 flex justify-between gap-3 border-t-2 border-ink pt-2 font-bold">
               <span>Total spent</span>
               <Money n={total} />
