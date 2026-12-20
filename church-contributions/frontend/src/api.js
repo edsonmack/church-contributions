@@ -130,6 +130,7 @@ export const api = {
   memberPayments: (memberId, contributionTypeId) =>
     request('GET', `/payments?memberId=${encodeURIComponent(memberId)}&contributionTypeId=${encodeURIComponent(contributionTypeId)}&limit=200`),
   voidPayment: (id, reason) => request('POST', `/payments/${encodeURIComponent(id)}/void`, { reason }),
+  changePaymentMethod: (id, body) => request('POST', `/payments/${encodeURIComponent(id)}/method`, body),
 
   users: () => request('GET', '/users'),
   addUser: (body) => request('POST', '/users', body),

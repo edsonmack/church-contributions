@@ -12,6 +12,7 @@ import { api } from '../api.js';
 import QuickAdd from './QuickAdd.jsx';
 import RecentPayments from './RecentPayments.jsx';
 import VoidDialog from './VoidDialog.jsx';
+import ChangeMethodDialog from './ChangeMethodDialog.jsx';
 import Dashboard from './Dashboard.jsx';
 import Members from './Members.jsx';
 import Reports from './Reports.jsx';
@@ -108,6 +109,7 @@ export default function Shell({ user, organisation, onSignOut }) {
     }
   }
   const [voiding, setVoiding] = useState(null);
+  const [changing, setChanging] = useState(null);
   const [toast, setToast] = useState(null);
 
   const refresh = useCallback(() => setRefreshKey((n) => n + 1), []);
@@ -129,6 +131,13 @@ export default function Shell({ user, organisation, onSignOut }) {
     await api.voidPayment(voiding.id, reason);
     setVoiding(null);
     notify('Payment voided');
+    refresh();
+  }
+
+  async function confirmChange(body) {
+    await api.changePaymentMethod(changing.id, body);
+    setChanging(null);
+    notify('Saved how it was paid');
     refresh();
   }
 
@@ -192,7 +201,7 @@ export default function Shell({ user, organisation, onSignOut }) {
               prefill={prefill}
               onPrefillUsed={() => setPrefill(null)}
             />
-            <RecentPayments refreshKey={refreshKey} onVoid={setVoiding} />
+            <RecentPayments refreshKey={refreshKey} onVoid={setVoiding} onChange={setChanging} />
           </>
         )}
         {page === 'dashboard' && (
@@ -202,6 +211,7 @@ export default function Shell({ user, organisation, onSignOut }) {
               notify={notify}
               onRecord={recordFor}
               onVoid={setVoiding}
+              onChangeMethod={setChanging}
               refreshKey={refreshKey}
               orgId={organisation ? organisation.id : null}
               savedCollectorLine={organisation ? organisation.adaCollectorLine || '' : ''}
@@ -225,6 +235,7 @@ export default function Shell({ user, organisation, onSignOut }) {
       </main>
 
       <VoidDialog payment={voiding} onCancel={() => setVoiding(null)} onConfirm={confirmVoid} />
+      <ChangeMethodDialog payment={changing} onCancel={() => setChanging(null)} onConfirm={confirmChange} />
 
       <div className="toast-region" role="status" aria-live="polite">
         {toast && <div className="toast" key={toast.id}>{toast.message}</div>}

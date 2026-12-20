@@ -28,6 +28,8 @@ const PAYMENT_SELECT = {
   contributionType: { select: { id: true, name: true } },
   recordedBy: { select: { id: true, name: true } },
   voidedBy: { select: { id: true, name: true } },
+  methodChangedAt: true,
+  methodChangedBy: { select: { id: true, name: true } },
 };
 
 // ADA-style contributions are paid once a month. Found by name, and not tied to one month.
@@ -297,7 +299,7 @@ router.get('/:id', async (req, res, next) => {
 });
 
 // Void a payment. It stays in the records, marked as cancelled with a reason and who did it.
-// Payments cannot be edited or deleted: to correct one, void it and record the right one.
+// Payments cannot be deleted. Only how one was paid can be changed (below); anything else: void and record again.
 router.post('/:id/void', async (req, res, next) => {
   try {
     const reason = clean((req.body || {}).reason);
@@ -328,6 +330,72 @@ router.post('/:id/void', async (req, res, next) => {
     });
 
     if (!payment) return res.status(409).json({ error: 'This payment is already voided' });
+    res.json({ payment: formatPayment(payment) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const METHOD_WORDS = { CASH: 'cash', MOBILE_MONEY: 'mobile money', BANK: 'bank' };
+
+// Change how a payment was paid: cash, mobile money or bank. Treasurer and assistant, like voiding.
+// The amount, member and dates stay as they were. Money already counted as cash on hand that has been
+// deposited cannot be moved off cash, because the deposit already took it.
+router.post('/:id/method', async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const orgId = req.user.organisationId;
+    const method = clean(body.method).toUpperCase().replace(/[\s-]+/g, '_');
+    if (!METHODS.includes(method)) return res.status(400).json({ error: 'Choose cash, mobile money or bank' });
+    let ref = clean(body.mobileRef).toUpperCase();
+    if (ref && (ref.length < 4 || ref.length > 50)) {
+      return res.status(400).json({ error: 'A reference, when given, must be 4 to 50 characters' });
+    }
+
+    const target = await prisma.payment.findFirst({ where: { id: req.params.id, organisationId: orgId } });
+    if (!target) return res.status(404).json({ error: 'Payment not found' });
+    if (target.voidedAt) return res.status(409).json({ error: 'This payment is voided, so it cannot be changed' });
+    if (target.method === method && target.account === method && (!ref || ref === target.mobileRef)) {
+      return res.status(400).json({ error: `This payment is already recorded as ${METHOD_WORDS[method]}` });
+    }
+
+    // Cash has no reference. Otherwise keep the old reference unless a new one is given.
+    const mobileRef = method === 'CASH' ? null : ref || target.mobileRef || null;
+    if (mobileRef && mobileRef !== target.mobileRef) {
+      const clash = await prisma.payment.findFirst({
+        where: { organisationId: orgId, mobileRef, voidedAt: null, NOT: { id: target.id } },
+        select: { member: { select: { name: true } } },
+      });
+      if (clash) return res.status(409).json({ error: `This reference was already recorded for ${clash.member.name}` });
+    }
+
+    if (target.account === 'CASH' && method !== 'CASH') {
+      const { computeAccounts } = require('./money');
+      const org = await prisma.organisation.findUnique({ where: { id: orgId }, select: { openingBalance: true } });
+      const accounts = await computeAccounts(orgId, org ? org.openingBalance : 0);
+      if (accounts.CASH - target.amount < 0) {
+        return res.status(409).json({
+          error: `This cash has already been deposited (cash on hand is ${accounts.CASH.toLocaleString('en-US')}), so it cannot be changed to ${METHOD_WORDS[method]}. Void the deposit first if it was wrong.`,
+        });
+      }
+    }
+
+    const payment = await prisma.$transaction(async (tx) => {
+      const result = await tx.payment.updateMany({
+        where: { id: target.id, organisationId: orgId, voidedAt: null },
+        data: { method, account: method, mobileRef, methodChangedAt: new Date(), methodChangedById: req.user.id },
+      });
+      if (result.count === 0) return null;
+      await logAudit(tx, req, 'PAYMENT_METHOD_CHANGED', 'Payment', target.id, {
+        from: { method: target.method, account: target.account, mobileRef: target.mobileRef },
+        to: { method, account: method, mobileRef },
+        amount: target.amount,
+        memberId: target.memberId,
+        paymentDate: target.paymentDate.toISOString().slice(0, 10),
+      });
+      return tx.payment.findFirst({ where: { id: target.id }, select: PAYMENT_SELECT });
+    });
+    if (!payment) return res.status(409).json({ error: 'This payment is voided, so it cannot be changed' });
     res.json({ payment: formatPayment(payment) });
   } catch (err) {
     next(err);
