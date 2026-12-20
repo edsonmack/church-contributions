@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { dayOfTimestamp, formatDay, formatTZS, formatWhen, monthLabel } from '../format.js';
 import { methodText } from '../payMethod';
 
-export default function RecentPayments({ refreshKey, onVoid }) {
+export default function RecentPayments({ refreshKey, onVoid, onChange }) {
   const [state, setState] = useState({ status: 'loading', payments: [], error: '' });
 
   useEffect(() => {
@@ -48,6 +48,11 @@ export default function RecentPayments({ refreshKey, onVoid }) {
                   </div>
                   {p.forMonth && <div className="entry-line">For {monthLabel(p.forMonth)}</div>}
                   {received && <div className="entry-line">Received on {formatDay(p.paymentDate)}</div>}
+                  {p.methodChangedAt && (
+                    <div className="entry-line">
+                      Payment method changed by {p.methodChangedBy ? p.methodChangedBy.name : 'unknown'}, {formatWhen(p.methodChangedAt)}
+                    </div>
+                  )}
                   {voided && (
                     <div className="entry-line">
                       Reason: {p.voidReason} (by {p.voidedBy ? p.voidedBy.name : 'unknown'})
@@ -59,9 +64,16 @@ export default function RecentPayments({ refreshKey, onVoid }) {
                   {voided ? (
                     <span className="stamp">Voided</span>
                   ) : (
-                    <button type="button" className="btn btn-link" onClick={() => onVoid(p)}>
-                      Void
-                    </button>
+                    <>
+                      {onChange && (
+                        <button type="button" className="btn btn-link" onClick={() => onChange(p)} aria-label={`Change how ${p.member.name} paid`}>
+                          Change
+                        </button>
+                      )}
+                      <button type="button" className="btn btn-link" onClick={() => onVoid(p)}>
+                        Void
+                      </button>
+                    </>
                   )}
                 </div>
               </li>

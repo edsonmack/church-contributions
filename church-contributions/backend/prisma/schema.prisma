@@ -85,6 +85,7 @@ model User {
   organisation Organisation @relation(fields: [organisationId], references: [id])
   recorded     Payment[]    @relation("RecordedBy")
   voided       Payment[]    @relation("VoidedBy")
+  methodChanged Payment[]   @relation("MethodChangedBy")
   auditLogs    AuditLog[]
   expensesRecorded Expense[]  @relation("ExpenseRecordedBy")
   expensesVoided   Expense[]  @relation("ExpenseVoidedBy")
@@ -154,11 +155,16 @@ model Payment {
   voidReason   String?
   voidedById   String?
 
+  // "Change how it was paid": the last change and who made it (each change is also in the audit log)
+  methodChangedAt   DateTime?
+  methodChangedById String?
+
   organisation     Organisation     @relation(fields: [organisationId], references: [id])
   member           Member           @relation(fields: [memberId], references: [id])
   contributionType ContributionType @relation(fields: [contributionTypeId], references: [id])
   recordedBy       User             @relation("RecordedBy", fields: [recordedById], references: [id])
   voidedBy         User?            @relation("VoidedBy", fields: [voidedById], references: [id])
+  methodChangedBy  User?            @relation("MethodChangedBy", fields: [methodChangedById], references: [id])
 
   @@index([organisationId, paymentDate])
   @@index([organisationId, memberId])

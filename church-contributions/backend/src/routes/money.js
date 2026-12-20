@@ -582,3 +582,4 @@ router.put('/opening-balance', requireRole('OWNER'), async (req, res, next) => {
 
 module.exports = router;
 module.exports.computeBalances = computeBalances;
+module.exports.computeAccounts = computeAccounts;

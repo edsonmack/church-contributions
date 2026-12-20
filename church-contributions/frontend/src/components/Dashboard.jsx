@@ -24,7 +24,7 @@ function detail(m) {
 }
 
 // The payments that make up one person's total for the month shown on the dashboard.
-function PaymentsOf({ member, typeId, month, tied, refreshKey, onVoid }) {
+function PaymentsOf({ member, typeId, month, tied, refreshKey, onVoid, onChangeMethod }) {
   const [state, setState] = useState({ status: 'loading', list: [], error: '' });
 
   useEffect(() => {
@@ -61,6 +61,16 @@ function PaymentsOf({ member, typeId, month, tied, refreshKey, onVoid }) {
             {formatTZS(p.amount)}, {methodText(p)}, received{' '}
             {formatDay(p.paymentDate)}
           </span>
+          {onChangeMethod && (
+            <button
+              type="button"
+              className="btn btn-link"
+              onClick={() => onChangeMethod({ ...p, member: p.member || { id: member.memberId, name: member.name } })}
+              aria-label={`Change how ${member.name} paid ${formatTZS(p.amount)}`}
+            >
+              Change
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-link"
@@ -75,7 +85,7 @@ function PaymentsOf({ member, typeId, month, tied, refreshKey, onVoid }) {
   );
 }
 
-export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0, orgId, savedCollectorLine = '' }) {
+export default function Dashboard({ notify, onRecord, onVoid, onChangeMethod, refreshKey = 0, orgId, savedCollectorLine = '' }) {
   const thisMonth = todayTZ().slice(0, 7);
   const [types, setTypes] = useState({ status: 'loading', list: [], error: '' });
   const [typeId, setTypeId] = useState('');
@@ -356,6 +366,7 @@ export default function Dashboard({ notify, onRecord, onVoid, refreshKey = 0, or
                           tied={Boolean(tied)}
                           refreshKey={refreshKey}
                           onVoid={onVoid}
+                          onChangeMethod={onChangeMethod}
                         />
                       )}
                     </li>
