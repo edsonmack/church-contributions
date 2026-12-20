@@ -1863,3 +1863,13 @@ textarea {
     padding: 0;
   }
 }
+
+/* Months already paid on Add payment */
+.segmented label.is-paid span {
+  background: var(--paid-bg);
+  color: var(--paid);
+  opacity: 0.9;
+}
+.segmented label.is-paid input {
+  cursor: not-allowed;
+}

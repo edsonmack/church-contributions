@@ -29,6 +29,11 @@ const PAYMENT_SELECT = {
   voidedBy: { select: { id: true, name: true } },
 };
 
+// ADA-style contributions are paid once a month. Found by name, and not tied to one month.
+const isMonthlyType = (type) => /^ADA\b/i.test((type.name || '').trim()) && !type.startMonth;
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const monthName = (ym) => `${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
+
 // paymentDate is stored as a date; send it back as plain YYYY-MM-DD.
 function formatPayment(p) {
   return { ...p, paymentDate: p.paymentDate.toISOString().slice(0, 10) };
@@ -136,6 +141,29 @@ router.post('/', async (req, res, next) => {
           error: several && line.forMonth
             ? `Enter the amount for ${line.forMonth}: this contribution type has no usual amount`
             : 'Amount is required: this contribution type has no default amount',
+        });
+      }
+    }
+
+    // One entry per member per month for ADA-style contributions. Months that already have an entry
+    // are refused, so the same month is never recorded twice. Older duplicates are left as they are.
+    if (isMonthlyType(type)) {
+      const wanted = new Set(lines.map((l) => l.forMonth || dateString.slice(0, 7)));
+      const existing = await prisma.payment.findMany({
+        where: { organisationId: orgId, memberId: member.id, contributionTypeId: type.id, voidedAt: null },
+        select: { amount: true, paymentDate: true, forMonth: true },
+        orderBy: { paymentDate: 'asc' },
+      });
+      const taken = existing
+        .map((p) => ({ ...p, month: p.forMonth || p.paymentDate.toISOString().slice(0, 7) }))
+        .filter((p) => wanted.has(p.month));
+      if (taken.length) {
+        const list = taken
+          .map((p) => `${monthName(p.month)} (TZS ${p.amount.toLocaleString('en-US')} received ${p.paymentDate.toISOString().slice(0, 10)})`)
+          .join(', ');
+        return res.status(409).json({
+          error: `${member.name} already has ${type.name} recorded for ${list}. Each member can have one entry per month, so nothing was saved.`,
+          takenMonths: [...new Set(taken.map((p) => p.month))],
         });
       }
     }

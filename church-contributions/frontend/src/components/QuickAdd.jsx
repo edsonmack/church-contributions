@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { formatDay, formatLongDay, formatNumber, formatTZS, monthLabel, shiftMonth, todayTZ } from '../format.js';
 import { pickDefaultType, saveLastType } from '../prefs.js';
+import { isAda } from '../ada.js';
 import AmountInput from './AmountInput.jsx';
 import MemberPicker from './MemberPicker.jsx';
 
@@ -31,6 +32,8 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
   const [several, setSeveral] = useState(false);
   const [ticked, setTicked] = useState([]);
   const [monthAmounts, setMonthAmounts] = useState({});
+  // ADA-style contributions: the months this member already has an entry for, with the amount.
+  const [paidMonths, setPaidMonths] = useState(new Map());
 
   const today = todayTZ();
   const effectiveDate = date || today;
@@ -41,6 +44,8 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
   const forMonth = (selectedType && selectedType.startMonth) || effectiveDate;
   // Only a contribution that repeats every month can be paid ahead. One tied to a month is already fixed.
   const canPickMonths = Boolean(selectedType) && !selectedType.startMonth;
+  // Paid once a month, one entry per member per month (ADA).
+  const oncePerMonth = Boolean(selectedType) && isAda(selectedType);
   const multi = several && canPickMonths;
   // The months offered: two before this one, and nine after it.
   const monthChoices = Array.from({ length: 12 }, (_, i) => shiftMonth(month, i - 2));
@@ -99,6 +104,39 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
     };
   }, [typeId, expected, month, refreshKey]);
 
+  // The member's months already paid for this contribution, so they show ticked and cannot be paid again.
+  useEffect(() => {
+    if (!member || !typeId || !oncePerMonth) {
+      setPaidMonths(new Map());
+      return undefined;
+    }
+    let cancelled = false;
+    api
+      .memberPayments(member.id, typeId)
+      .then(({ payments }) => {
+        if (cancelled) return;
+        const map = new Map();
+        payments
+          .filter((p) => !p.voidedAt)
+          .forEach((p) => {
+            const m = p.forMonth || p.paymentDate.slice(0, 7);
+            map.set(m, (map.get(m) || 0) + p.amount);
+          });
+        setPaidMonths(map);
+      })
+      .catch(() => !cancelled && setPaidMonths(new Map()));
+    return () => {
+      cancelled = true;
+    };
+  }, [member, typeId, oncePerMonth, refreshKey]);
+
+  // Untick any month that turns out to be paid already.
+  useEffect(() => {
+    setTicked((list) => list.filter((m) => !paidMonths.has(m)));
+  }, [paidMonths]);
+
+  const singleTaken = oncePerMonth && !multi && paidMonths.has(month) ? paidMonths.get(month) : null;
+
   const statusMap = useMemo(
     () => new Map(((monthly && monthly.members) || []).map((row) => [row.memberId, row])),
     [monthly]
@@ -130,6 +168,9 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
     e.preventDefault();
     setError('');
     if (!member) return setError('Choose a member.');
+    if (singleTaken !== null) {
+      return setError(`${member.name} already has ${monthLabel(month)} recorded (${formatTZS(singleTaken)}). One entry per month, so this was not saved.`);
+    }
     const value = Number(amount);
     if (multi) {
       if (chosen.length === 0) return setError('Tick at least one month.');
@@ -238,7 +279,13 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
           {row && row.status === 'UNPAID' && (
             <p className="hint">Has not paid for {monthLabel(forMonth)}.</p>
           )}
-          {row && row.status === 'PARTIAL' && (
+          {singleTaken !== null && (
+            <p className="error" role="status">
+              Already recorded {formatTZS(singleTaken)} for {monthLabel(month)}. Each member has one entry per month,
+              so this can't be saved. Pick another month with "Paying for several months".
+            </p>
+          )}
+          {singleTaken === null && row && row.status === 'PARTIAL' && (
             <p className="hint">
               Paid {formatTZS(row.paid)} of {formatTZS(expected)} for {monthLabel(forMonth)}.
               Still owing {formatTZS(row.owing)}.{' '}
@@ -247,7 +294,7 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
               </button>
             </p>
           )}
-          {row && row.status === 'PAID' && (
+          {singleTaken === null && row && row.status === 'PAID' && (
             <p className="hint">Already paid in full for {monthLabel(forMonth)}.</p>
           )}
         </div>
@@ -265,12 +312,24 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
           <fieldset className="field">
             <legend>Tick the months this money is for</legend>
             <div className="segmented months">
-              {monthChoices.map((m) => (
-                <label key={m}>
-                  <input type="checkbox" checked={ticked.includes(m)} onChange={() => toggleMonth(m)} />
-                  <span>{monthLabel(m).replace(/^(\w{3})\w*/, '$1')}</span>
-                </label>
-              ))}
+              {monthChoices.map((m) => {
+                const done = paidMonths.has(m);
+                return (
+                  <label key={m} className={done ? 'is-paid' : undefined}>
+                    <input
+                      type="checkbox"
+                      checked={done || ticked.includes(m)}
+                      disabled={done}
+                      onChange={() => toggleMonth(m)}
+                      aria-label={done ? `${monthLabel(m)}, already paid ${formatTZS(paidMonths.get(m))}` : monthLabel(m)}
+                    />
+                    <span>
+                      {done ? '✓ ' : ''}
+                      {monthLabel(m).replace(/^(\w{3})\w*/, '$1')}
+                    </span>
+                  </label>
+                );
+              })}
             </div>
             {chosen.length > 0 && (
               <>
@@ -291,7 +350,10 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
                 </p>
               </>
             )}
-            <p className="hint">Each month is saved as its own payment, so a mistake can be voided one month at a time.</p>
+            <p className="hint">
+              {paidMonths.size > 0 ? 'Months with ✓ are already paid and cannot be paid again. ' : ''}
+              Each month is saved as its own payment, so a mistake can be voided one month at a time.
+            </p>
           </fieldset>
         )}
 
@@ -384,7 +446,7 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
 
         {error && <p className="error" role="alert">{error}</p>}
 
-        <button className="btn btn-primary btn-block" type="submit" disabled={saving}>
+        <button className="btn btn-primary btn-block" type="submit" disabled={saving || singleTaken !== null}>
           {saving ? 'Saving…' : 'Save payment'}
         </button>
       </form>
