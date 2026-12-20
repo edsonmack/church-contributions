@@ -28,6 +28,14 @@ enum Role {
 enum PaymentMethod {
   CASH
   MOBILE_MONEY
+  BANK
+}
+
+// Where money is held: the mobile money account, the bank account, or cash in hand waiting to be deposited.
+enum Account {
+  MOBILE_MONEY
+  BANK
+  CASH
 }
 
 // Where a contribution's money is kept: in the shared General fund, or in a pot of its own
@@ -60,6 +68,7 @@ model Organisation {
   auditLogs         AuditLog[]
   expenses          Expense[]
   fundMoves         FundMove[]
+  deposits          Deposit[]
 }
 
 model User {
@@ -81,6 +90,8 @@ model User {
   expensesVoided   Expense[]  @relation("ExpenseVoidedBy")
   movesRecorded    FundMove[] @relation("MoveRecordedBy")
   movesVoided      FundMove[] @relation("MoveVoidedBy")
+  depositsRecorded Deposit[]  @relation("DepositRecordedBy")
+  depositsVoided   Deposit[]  @relation("DepositVoidedBy")
 
   @@index([organisationId])
 }
@@ -131,7 +142,8 @@ model Payment {
   amount             Int           // whole TZS; partial payments are separate rows
   paymentDate        DateTime      @db.Date  // when money was received (backdating allowed, no future dates)
   method             PaymentMethod
-  mobileRef          String?       // mobile money transaction reference
+  mobileRef          String?       // mobile money or bank reference, optional
+  account            Account       @default(MOBILE_MONEY) // where the money went; cash waits in hand until deposited
   forMonth           String?       // optional "YYYY-MM": the month this payment is for, when it differs from the month received
   notes              String?
   recordedById       String
@@ -178,6 +190,7 @@ model Expense {
   amount         Int      // whole TZS
   expenseDate    DateTime @db.Date
   note           String
+  account        Account  @default(MOBILE_MONEY) // the account the money was paid from
   recordedById   String
   createdAt      DateTime @default(now())
 
@@ -219,4 +232,28 @@ model FundMove {
   voidedBy     User?             @relation("MoveVoidedBy", fields: [voidedById], references: [id])
 
   @@index([organisationId, moveDate])
+}
+
+// Money moved between accounts, for example the day's cash deposited into mobile money.
+// Pots are not affected: only where the money is held changes.
+model Deposit {
+  id             String   @id @default(uuid())
+  organisationId String
+  fromAccount    Account
+  toAccount      Account
+  amount         Int      // whole TZS
+  depositDate    DateTime @db.Date
+  note           String?
+  recordedById   String
+  createdAt      DateTime @default(now())
+
+  voidedAt   DateTime?
+  voidReason String?
+  voidedById String?
+
+  organisation Organisation @relation(fields: [organisationId], references: [id])
+  recordedBy   User         @relation("DepositRecordedBy", fields: [recordedById], references: [id])
+  voidedBy     User?        @relation("DepositVoidedBy", fields: [voidedById], references: [id])
+
+  @@index([organisationId, depositDate])
 }

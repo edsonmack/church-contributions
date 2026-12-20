@@ -9,6 +9,7 @@ import { formatDay, formatNumber, formatTZS, lastDayOfMonth, monthLabel, shiftMo
 const METHODS = [
   { key: 'CASH', label: 'Cash' },
   { key: 'MOBILE_MONEY', label: 'Mobile money' },
+  { key: 'BANK', label: 'Bank' },
 ];
 
 // A name, an amount, and a bar showing its share of the largest amount in the list.
@@ -212,7 +213,7 @@ export default function Reports({ notify, canDownload = true, canWorkbook = true
     else setYear(String(Number(year) + delta));
   }
 
-  const methodMax = data ? Math.max(data.byMethod.CASH.total, data.byMethod.MOBILE_MONEY.total) : 0;
+  const methodMax = data ? Math.max(...METHODS.map((m) => (data.byMethod[m.key] ? data.byMethod[m.key].total : 0))) : 0;
 
   return (
     <>

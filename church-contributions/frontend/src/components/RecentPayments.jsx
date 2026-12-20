@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { dayOfTimestamp, formatDay, formatTZS, formatWhen, monthLabel } from '../format.js';
+import { methodText } from '../payMethod';
 
 export default function RecentPayments({ refreshKey, onVoid }) {
   const [state, setState] = useState({ status: 'loading', payments: [], error: '' });
@@ -40,7 +41,7 @@ export default function RecentPayments({ refreshKey, onVoid }) {
                 <div className="entry-body">
                   <div className="entry-name">{p.member.name}</div>
                   <div className="entry-line">
-                    {p.contributionType.name}, {p.method === 'CASH' ? 'cash' : `mobile money ${p.mobileRef}`}
+                    {p.contributionType.name}, {methodText(p)}
                   </div>
                   <div className="entry-line">
                     Entered by {p.recordedBy.name}, {formatWhen(p.createdAt)}

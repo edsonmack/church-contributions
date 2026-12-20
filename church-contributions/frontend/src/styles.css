@@ -1873,3 +1873,22 @@ textarea {
 .segmented label.is-paid input {
   cursor: not-allowed;
 }
+
+/* The account balance can be tapped to show where the money is held. */
+.balance-tap {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+.balance-tap-hint {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--muted);
+  margin-top: 0.15rem;
+}

@@ -9,6 +9,7 @@ import { MonthSwitch } from './Incoming.jsx';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { methodText } from '../payMethod';
 
 const GROUPS = [
   { status: 'UNPAID', title: 'Not paid', badge: 'bg-unpaid-bg text-unpaid' },
@@ -57,7 +58,7 @@ function PaymentsOf({ member, typeId, month, tied, refreshKey, onVoid }) {
       {state.list.map((p) => (
         <li key={p.id}>
           <span>
-            {formatTZS(p.amount)}, {p.method === 'CASH' ? 'cash' : `mobile money ${p.mobileRef}`}, received{' '}
+            {formatTZS(p.amount)}, {methodText(p)}, received{' '}
             {formatDay(p.paymentDate)}
           </span>
           <button
