@@ -20,7 +20,7 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
   const [typeId, setTypeId] = useState('');
   const [member, setMember] = useState(null);
   const [amount, setAmount] = useState('');
-  const [method, setMethod] = useState('CASH');
+  const [method, setMethod] = useState('MOBILE_MONEY');
   const [mobileRef, setMobileRef] = useState('');
   const [date, setDate] = useState(todayTZ());
   const [notes, setNotes] = useState('');
