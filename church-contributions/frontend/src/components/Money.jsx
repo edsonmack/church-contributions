@@ -13,6 +13,7 @@ function Figures({ pot }) {
   if (pot.kind === 'GENERAL' && pot.openingBalance) lines.push(['Opening balance', pot.openingBalance]);
   if (pot.target) lines.push(['Target', pot.target]);
   lines.push(['Collected', pot.collected]);
+  if (pot.received) lines.push(['Received from the church and others', pot.received]);
   if (pot.budget) lines.push(['Budget', pot.budget]);
   lines.push(['Spent', pot.spent]);
   if (pot.movedIn) lines.push([pot.kind === 'OWN' ? 'Covered by other pots' : 'Moved in', pot.movedIn]);
@@ -65,7 +66,7 @@ function AddExpense({ potId, potName, onSaved, notify }) {
     <form onSubmit={save} noValidate>
       <div className="field">
         <label htmlFor="exp-note">What it was for</label>
-        <input id="exp-note" type="text" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Food, transport, venue…" />
+        <input id="exp-note" type="text" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Food, transport, venue, returned to church…" />
       </div>
       <div className="field">
         <label htmlFor="exp-amount">Amount in shillings</label>
@@ -90,6 +91,82 @@ function AddExpense({ potId, potName, onSaved, notify }) {
       <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
         {busy ? 'Saving…' : 'Add expense'}
       </button>
+    </form>
+  );
+}
+
+// Money given for a pot that is not a member's contribution, such as funds the church gives for an event.
+function AddIncome({ potId, potName, onSaved, notify }) {
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState('');
+  const [source, setSource] = useState('Church');
+  const [account, setAccount] = useState('MOBILE_MONEY');
+  const [date, setDate] = useState(todayTZ());
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  if (!open) {
+    return (
+      <button type="button" className="btn btn-quiet btn-block" onClick={() => setOpen(true)}>
+        Record money from the church
+      </button>
+    );
+  }
+
+  async function save(e) {
+    e.preventDefault();
+    setError('');
+    if (!amount || Number(amount) < 1) return setError('Enter the amount received.');
+    setBusy(true);
+    try {
+      await api.addIncome({ potId, amount: Number(amount), source: source.trim() || 'Church', account, incomeDate: date, note: note.trim() || undefined });
+      notify(`Recorded ${formatTZS(Number(amount))} from ${source.trim() || 'Church'} for ${potName}`);
+      setAmount('');
+      setNote('');
+      setOpen(false);
+      onSaved();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save} noValidate className="row-edit">
+      <div className="field">
+        <label htmlFor="inc-amount">Amount received</label>
+        <AmountInput id="inc-amount" value={amount} onChange={setAmount} />
+      </div>
+      <div className="field">
+        <label htmlFor="inc-source">From</label>
+        <input id="inc-source" type="text" maxLength={100} value={source} onChange={(e) => setSource(e.target.value)} />
+      </div>
+      <fieldset className="field">
+        <legend>Received into</legend>
+        <div className="segmented">
+          {['MOBILE_MONEY', 'BANK', 'CASH'].map((a) => (
+            <label key={a}>
+              <input type="radio" name="inc-account" value={a} checked={account === a} onChange={() => setAccount(a)} />
+              <span>{a === 'CASH' ? 'Cash' : ACCOUNT_NAMES[a]}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="field">
+        <label htmlFor="inc-date">Date received</label>
+        <input id="inc-date" type="date" max={todayTZ()} value={date} onChange={(e) => setDate(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="inc-note">Note (optional)</label>
+        <input id="inc-note" type="text" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: church support for the retreat" />
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="row-edit-actions">
+        <button type="button" className="btn btn-quiet" onClick={() => setOpen(false)} disabled={busy}>Cancel</button>
+        <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Record it'}</button>
+      </div>
     </form>
   );
 }
@@ -279,7 +356,7 @@ function PotView({ potId, sources, isOwner, onBack, onChanged, notify }) {
     );
   }
 
-  const { pot, expenses, moves } = state.data;
+  const { pot, expenses, moves, incomes = [] } = state.data;
   const live = expenses.filter((e) => !e.voidedAt);
   const spentListed = live.reduce((sum, e) => sum + e.amount, 0);
 
@@ -295,6 +372,7 @@ function PotView({ potId, sources, isOwner, onBack, onChanged, notify }) {
         {pot.kind === 'OWN' && pot.budget && pot.spent > pot.budget && (
           <p className="hint">Spending is {formatTZS(pot.spent - pot.budget)} over the budget.</p>
         )}
+        <AddIncome potId={pot.id} potName={pot.name} onSaved={reload} notify={notify} />
         {isOwner && <MoveButton pot={pot} sources={sources} onDone={reload} notify={notify} />}
         {isOwner && pot.kind === 'GENERAL' && <OpeningBalance pot={pot} onSaved={reload} notify={notify} />}
       </section>
@@ -353,6 +431,52 @@ function PotView({ potId, sources, isOwner, onBack, onChanged, notify }) {
             <span>Total spent</span>
             <span>{formatTZS(spentListed)}</span>
           </div>
+        )}
+
+        {incomes.length > 0 && (
+          <>
+            <h3 className="group-title">Money received</h3>
+            <ul className="rows">
+              {incomes.map((i) =>
+                voiding && voiding.kind === 'income' && voiding.id === i.id ? (
+                  <li key={i.id} className="row is-editing">
+                    <VoidInline
+                      label={`${formatTZS(i.amount)} from ${i.source}`}
+                      onCancel={() => setVoiding(null)}
+                      onVoid={async (reason) => {
+                        await api.voidIncome(i.id, reason);
+                        notify('Voided');
+                        setVoiding(null);
+                        reload();
+                      }}
+                    />
+                  </li>
+                ) : (
+                  <li key={i.id} className={i.voidedAt ? 'row is-void' : 'row'}>
+                    <div className="row-body">
+                      <div className="row-name">From {i.source}</div>
+                      <div className="row-line">
+                        {formatDay(i.incomeDate)}
+                        {i.account ? ` · into ${PAID_FROM[i.account]}` : ''}
+                        {pot.kind === 'GENERAL' && i.pot.id !== 'general' ? ` · ${i.pot.name}` : ''}
+                        {i.note ? ` · ${i.note}` : ''}
+                        {i.recordedBy ? ` · by ${i.recordedBy.name}` : ''}
+                      </div>
+                      {i.voidedAt && <div className="row-line">Voided: {i.voidReason}</div>}
+                    </div>
+                    <div className="row-actions">
+                      <span className="pot-amount">{formatTZS(i.amount)}</span>
+                      {isOwner && !i.voidedAt && (
+                        <button type="button" className="btn btn-link" onClick={() => setVoiding({ kind: 'income', id: i.id })} aria-label={`Void ${formatTZS(i.amount)} from ${i.source}`}>
+                          Void
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                )
+              )}
+            </ul>
+          </>
         )}
 
         {moves.length > 0 && (
@@ -645,7 +769,8 @@ export default function Money({ role, notify, refreshKey = 0 }) {
               <div className="row-body">
                 <div className="row-name">{p.name}</div>
                 <div className="row-line">
-                  Collected {formatTZS(p.collected)} · spent {formatTZS(p.spent)}
+                  Collected {formatTZS(p.collected)}
+                  {p.received ? ` · from church ${formatTZS(p.received)}` : ''} · spent {formatTZS(p.spent)}
                   {p.kind === 'OWN' && p.movedIn ? ` · covered ${formatTZS(p.movedIn)}` : ''}
                 </div>
               </div>

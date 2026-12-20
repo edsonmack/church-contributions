@@ -44,7 +44,7 @@ function parseDay(value, label) {
 // The General fund: the opening balance, plus every General fund contribution, plus expenses and moves
 // with no pot. The account balance is the sum of all pots, so the breakdown always adds up.
 async function computeBalances(orgId) {
-  const [org, types, paid, spent, movedOut, movedIn] = await Promise.all([
+  const [org, types, paid, spent, movedOut, movedIn, received] = await Promise.all([
     prisma.organisation.findUnique({ where: { id: orgId }, select: { openingBalance: true, openingBalanceDate: true } }),
     prisma.contributionType.findMany({
       where: { organisationId: orgId },
@@ -55,6 +55,7 @@ async function computeBalances(orgId) {
     prisma.expense.groupBy({ by: ['potId'], where: { organisationId: orgId, voidedAt: null }, _sum: { amount: true } }),
     prisma.fundMove.groupBy({ by: ['fromPotId'], where: { organisationId: orgId, voidedAt: null }, _sum: { amount: true } }),
     prisma.fundMove.groupBy({ by: ['toPotId'], where: { organisationId: orgId, voidedAt: null }, _sum: { amount: true } }),
+    prisma.income.groupBy({ by: ['potId'], where: { organisationId: orgId, voidedAt: null }, _sum: { amount: true } }),
   ]);
 
   const sumMap = (rows, key) => {
@@ -66,6 +67,7 @@ async function computeBalances(orgId) {
   const spentBy = sumMap(spent, 'potId');
   const outBy = sumMap(movedOut, 'fromPotId');
   const inBy = sumMap(movedIn, 'toPotId');
+  const receivedBy = sumMap(received, 'potId');
 
   const opening = (org && org.openingBalance) || 0;
   const general = {
@@ -75,6 +77,7 @@ async function computeBalances(orgId) {
     openingBalance: opening,
     openingBalanceDate: org ? isoDate(org.openingBalanceDate) : null,
     collected: 0,
+    received: receivedBy.get(GENERAL) || 0, // money given for it, such as church funds
     spent: spentBy.get(GENERAL) || 0,
     movedIn: inBy.get(GENERAL) || 0,
     movedOut: outBy.get(GENERAL) || 0,
@@ -87,8 +90,9 @@ async function computeBalances(orgId) {
     const spentHere = spentBy.get(t.id) || 0;
     const moveIn = inBy.get(t.id) || 0;
     const moveOut = outBy.get(t.id) || 0;
+    const got = receivedBy.get(t.id) || 0;
     if (t.potKind === 'OWN') {
-      const balance = collected - spentHere + moveIn - moveOut;
+      const balance = collected + got - spentHere + moveIn - moveOut;
       pots.push({
         id: t.id,
         name: t.name,
@@ -97,6 +101,7 @@ async function computeBalances(orgId) {
         target: t.target,
         budget: t.budget,
         collected,
+        received: got,
         spent: spentHere,
         movedIn: moveIn,
         movedOut: moveOut,
@@ -107,6 +112,7 @@ async function computeBalances(orgId) {
     } else {
       // A General fund contribution. Anything recorded against it while it had its own pot joins the fund too.
       general.collected += collected;
+      general.received += got;
       general.spent += spentHere;
       general.movedIn += moveIn;
       general.movedOut += moveOut;
@@ -114,7 +120,7 @@ async function computeBalances(orgId) {
     }
   });
   general.contributions.sort((a, b) => b.collected - a.collected);
-  general.balance = general.openingBalance + general.collected - general.spent + general.movedIn - general.movedOut;
+  general.balance = general.openingBalance + general.collected + general.received - general.spent + general.movedIn - general.movedOut;
   general.shortfall = general.balance < 0 ? -general.balance : 0;
 
   // Pots with money or activity first, then the rest; finished empty pots stay listed but last.
@@ -132,17 +138,19 @@ const ACCOUNTS = ['MOBILE_MONEY', 'BANK', 'CASH'];
 // deposits move cash into an account. The opening balance counts in mobile money.
 // The three add up to the same total as the pots, because every entry counts once on each side.
 async function computeAccounts(orgId, opening) {
-  const [paid, spent, depOut, depIn] = await Promise.all([
+  const [paid, spent, depOut, depIn, received] = await Promise.all([
     prisma.payment.groupBy({ by: ['account'], where: { organisationId: orgId, voidedAt: null }, _sum: { amount: true } }),
     prisma.expense.groupBy({ by: ['account'], where: { organisationId: orgId, voidedAt: null }, _sum: { amount: true } }),
     prisma.deposit.groupBy({ by: ['fromAccount'], where: { organisationId: orgId, voidedAt: null }, _sum: { amount: true } }),
     prisma.deposit.groupBy({ by: ['toAccount'], where: { organisationId: orgId, voidedAt: null }, _sum: { amount: true } }),
+    prisma.income.groupBy({ by: ['account'], where: { organisationId: orgId, voidedAt: null }, _sum: { amount: true } }),
   ]);
   const out = { MOBILE_MONEY: opening || 0, BANK: 0, CASH: 0 };
   paid.forEach((r) => { out[r.account] += r._sum.amount || 0; });
   spent.forEach((r) => { out[r.account] -= r._sum.amount || 0; });
   depOut.forEach((r) => { out[r.fromAccount] -= r._sum.amount || 0; });
   depIn.forEach((r) => { out[r.toAccount] += r._sum.amount || 0; });
+  received.forEach((r) => { out[r.account] += r._sum.amount || 0; });
   return out;
 }
 
@@ -172,8 +180,23 @@ const MOVE_SELECT = {
   recordedBy: { select: { id: true, name: true } },
   voidedBy: { select: { id: true, name: true } },
 };
+const INCOME_SELECT = {
+  id: true,
+  amount: true,
+  incomeDate: true,
+  source: true,
+  note: true,
+  account: true,
+  createdAt: true,
+  voidedAt: true,
+  voidReason: true,
+  pot: { select: { id: true, name: true } },
+  recordedBy: { select: { id: true, name: true } },
+  voidedBy: { select: { id: true, name: true } },
+};
 const potRef = (p) => (p ? { id: p.id, name: p.name } : { id: GENERAL, name: 'General fund' });
 const formatExpense = (e) => ({ ...e, expenseDate: isoDate(e.expenseDate), pot: potRef(e.pot) });
+const formatIncome = (i) => ({ ...i, incomeDate: isoDate(i.incomeDate), pot: potRef(i.pot) });
 const formatMove = (m) => ({ ...m, moveDate: isoDate(m.moveDate), fromPot: potRef(m.fromPot), toPot: potRef(m.toPot) });
 
 // GET /api/money/balance: the account balance and its breakdown by pot.
@@ -210,7 +233,7 @@ router.get('/pots/:id', async (req, res, next) => {
       OR: [{ [field]: { in: potIds } }, ...(includeNull ? [{ [field]: null }] : [])],
     });
 
-    const [expenses, moves] = await Promise.all([
+    const [expenses, moves, incomes] = await Promise.all([
       prisma.expense.findMany({
         where: { organisationId: orgId, ...potFilter('potId') },
         select: EXPENSE_SELECT,
@@ -223,9 +246,15 @@ router.get('/pots/:id', async (req, res, next) => {
         orderBy: [{ moveDate: 'desc' }, { createdAt: 'desc' }],
         take: 300,
       }),
+      prisma.income.findMany({
+        where: { organisationId: orgId, ...potFilter('potId') },
+        select: INCOME_SELECT,
+        orderBy: [{ incomeDate: 'desc' }, { createdAt: 'desc' }],
+        take: 300,
+      }),
     ]);
 
-    res.json({ pot, expenses: expenses.map(formatExpense), moves: moves.map(formatMove) });
+    res.json({ pot, expenses: expenses.map(formatExpense), moves: moves.map(formatMove), incomes: incomes.map(formatIncome) });
   } catch (err) {
     next(err);
   }
@@ -422,6 +451,93 @@ router.post('/moves/:id/void', requireRole('OWNER'), async (req, res, next) => {
     });
     if (!move) return res.status(409).json({ error: 'This move is already voided' });
     res.json({ move: formatMove(move) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/money/incomes   { amount, potId, source, account, incomeDate, note }
+// Money given for a pot that is not a member's contribution, such as church funds for an event.
+// Treasurer and assistant, like expenses.
+router.post('/incomes', async (req, res, next) => {
+  try {
+    const orgId = req.user.organisationId;
+    const body = req.body || {};
+    const errors = [];
+    const amount = parseAmount(body.amount);
+    if (!amount.ok || !amount.value) errors.push('Amount must be a whole number of shillings, 1 or more');
+    const day = parseDay(body.incomeDate, 'The date');
+    if (!day.ok) errors.push(day.error);
+    const source = clean(body.source) || 'Church';
+    if (source.length > 100) errors.push('Who gave it can be up to 100 characters');
+    const note = clean(body.note);
+    if (note.length > 200) errors.push('The note can be up to 200 characters');
+    const account = clean(body.account).toUpperCase() || 'MOBILE_MONEY';
+    if (!ACCOUNTS.includes(account)) errors.push('Received into must be mobile money, bank or cash');
+    if (errors.length) return res.status(400).json({ error: errors.join('. ') });
+
+    const pot = await resolvePot(orgId, body.potId);
+    if (!pot.ok) return res.status(400).json({ error: pot.error });
+
+    const income = await prisma.$transaction(async (tx) => {
+      const created = await tx.income.create({
+        data: {
+          organisationId: orgId,
+          potId: pot.id,
+          amount: amount.value,
+          incomeDate: day.date,
+          source,
+          note: note || null,
+          account,
+          recordedById: req.user.id,
+        },
+        select: INCOME_SELECT,
+      });
+      await logAudit(tx, req, 'INCOME_RECORDED', 'Income', created.id, {
+        amount: amount.value,
+        pot: pot.name,
+        potId: pot.id,
+        source,
+        account,
+        incomeDate: isoDate(day.date),
+        note: note || null,
+      });
+      return created;
+    });
+    res.status(201).json({ income: formatIncome(income) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/money/incomes/:id/void   { reason }   Treasurer only, like other voids.
+router.post('/incomes/:id/void', requireRole('OWNER'), async (req, res, next) => {
+  try {
+    const reason = clean((req.body || {}).reason);
+    if (reason.length < 3 || reason.length > 200) {
+      return res.status(400).json({ error: 'A reason of 3 to 200 characters is required' });
+    }
+    const orgId = req.user.organisationId;
+    const target = await prisma.income.findFirst({ where: { id: req.params.id, organisationId: orgId } });
+    if (!target) return res.status(404).json({ error: 'Not found' });
+    if (target.voidedAt) return res.status(409).json({ error: 'This is already voided' });
+    const income = await prisma.$transaction(async (tx) => {
+      const result = await tx.income.updateMany({
+        where: { id: target.id, organisationId: orgId, voidedAt: null },
+        data: { voidedAt: new Date(), voidReason: reason, voidedById: req.user.id },
+      });
+      if (result.count === 0) return null;
+      await logAudit(tx, req, 'INCOME_VOIDED', 'Income', target.id, {
+        reason,
+        amount: target.amount,
+        potId: target.potId,
+        source: target.source,
+        incomeDate: isoDate(target.incomeDate),
+      });
+      return tx.income.findFirst({ where: { id: target.id }, select: INCOME_SELECT });
+    });
+    if (!income) return res.status(409).json({ error: 'This is already voided' });
+    res.json({ income: formatIncome(income) });
   } catch (err) {
     next(err);
   }

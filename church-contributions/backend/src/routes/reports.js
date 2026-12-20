@@ -731,6 +731,7 @@ router.get('/export', requirePage('reports'), requirePage('downloads'), async (r
       { header: 'Budget (TZS)', key: 'budget', width: 14, style: { numFmt: TZS_FORMAT } },
       { header: 'Opening (TZS)', key: 'opening', width: 14, style: { numFmt: TZS_FORMAT } },
       { header: 'Collected (TZS)', key: 'collected', width: 15, style: { numFmt: TZS_FORMAT } },
+      { header: 'Received from church etc. (TZS)', key: 'received', width: 18, style: { numFmt: TZS_FORMAT } },
       { header: 'Spent (TZS)', key: 'spent', width: 14, style: { numFmt: TZS_FORMAT } },
       { header: 'Moved in (TZS)', key: 'movedIn', width: 15, style: { numFmt: TZS_FORMAT } },
       { header: 'Moved out (TZS)', key: 'movedOut', width: 15, style: { numFmt: TZS_FORMAT } },
@@ -738,13 +739,14 @@ router.get('/export', requirePage('reports'), requirePage('downloads'), async (r
     ];
     styleHeader(wbal.getRow(1));
     const g = balances.general;
-    wbal.addRow({ name: g.name, opening: g.openingBalance, collected: g.collected, spent: g.spent, movedIn: g.movedIn, movedOut: g.movedOut, balance: g.balance });
+    wbal.addRow({ name: g.name, opening: g.openingBalance, collected: g.collected, received: g.received, spent: g.spent, movedIn: g.movedIn, movedOut: g.movedOut, balance: g.balance });
     balances.pots.forEach((pot) => {
       const row = wbal.addRow({
         name: pot.name,
         target: pot.target,
         budget: pot.budget,
         collected: pot.collected,
+        received: pot.received,
         spent: pot.spent,
         movedIn: pot.movedIn,
         movedOut: pot.movedOut,
