@@ -171,6 +171,8 @@ export const api = {
   voidMove: (id, reason) => request('POST', `/money/moves/${encodeURIComponent(id)}/void`, { reason }),
   setOpeningBalance: (body) => request('PUT', '/money/opening-balance', body),
   deposits: () => request('GET', '/money/deposits'),
+  addIncome: (body) => request('POST', '/money/incomes', body),
+  voidIncome: (id, reason) => request('POST', `/money/incomes/${encodeURIComponent(id)}/void`, { reason }),
   addDeposit: (body) => request('POST', '/money/deposits', body),
   voidDeposit: (id, reason) => request('POST', `/money/deposits/${encodeURIComponent(id)}/void`, { reason }),
 };

@@ -69,6 +69,7 @@ model Organisation {
   expenses          Expense[]
   fundMoves         FundMove[]
   deposits          Deposit[]
+  incomes           Income[]
 }
 
 model User {
@@ -93,6 +94,8 @@ model User {
   movesVoided      FundMove[] @relation("MoveVoidedBy")
   depositsRecorded Deposit[]  @relation("DepositRecordedBy")
   depositsVoided   Deposit[]  @relation("DepositVoidedBy")
+  incomesRecorded  Income[]   @relation("IncomeRecordedBy")
+  incomesVoided    Income[]   @relation("IncomeVoidedBy")
 
   @@index([organisationId])
 }
@@ -131,6 +134,7 @@ model ContributionType {
   expenses     Expense[]
   movesOut     FundMove[] @relation("MoveFrom")
   movesIn      FundMove[] @relation("MoveTo")
+  incomes      Income[]
 
   @@unique([organisationId, name])
 }
@@ -262,4 +266,31 @@ model Deposit {
   voidedBy     User?        @relation("DepositVoidedBy", fields: [voidedById], references: [id])
 
   @@index([organisationId, depositDate])
+}
+
+// Money received for a pot that is not a member's contribution, such as funds the church gives for an event.
+// It adds to the pot (or the General fund) and to the account it came into.
+model Income {
+  id             String   @id @default(uuid())
+  organisationId String
+  potId          String?  // null = General fund
+  amount         Int      // whole TZS
+  incomeDate     DateTime @db.Date
+  source         String   // who gave it, for example "Church"
+  note           String?
+  account        Account  @default(MOBILE_MONEY) // the account the money came into
+  recordedById   String
+  createdAt      DateTime @default(now())
+
+  voidedAt   DateTime?
+  voidReason String?
+  voidedById String?
+
+  organisation Organisation      @relation(fields: [organisationId], references: [id])
+  pot          ContributionType? @relation(fields: [potId], references: [id], onDelete: Restrict)
+  recordedBy   User              @relation("IncomeRecordedBy", fields: [recordedById], references: [id])
+  voidedBy     User?             @relation("IncomeVoidedBy", fields: [voidedById], references: [id])
+
+  @@index([organisationId, incomeDate])
+  @@index([organisationId, potId])
 }
