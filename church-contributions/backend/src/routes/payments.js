@@ -10,7 +10,7 @@ const router = express.Router();
 // Treasurer and assistant can both record and void payments. The audit log shows who did what.
 router.use(requireAuth, requireRole('OWNER', 'ASSISTANT'));
 
-const METHODS = ['CASH', 'MOBILE_MONEY'];
+const METHODS = ['CASH', 'MOBILE_MONEY', 'BANK'];
 
 const PAYMENT_SELECT = {
   id: true,
@@ -18,6 +18,7 @@ const PAYMENT_SELECT = {
   paymentDate: true,
   method: true,
   mobileRef: true,
+  account: true,
   forMonth: true,
   notes: true,
   createdAt: true,
@@ -52,15 +53,21 @@ router.post('/', async (req, res, next) => {
     if (!contributionTypeId) errors.push('contributionTypeId is required');
 
     const method = clean(body.method).toUpperCase().replace(/[\s-]+/g, '_');
-    if (!METHODS.includes(method)) errors.push('method must be CASH or MOBILE_MONEY');
+    if (!METHODS.includes(method)) errors.push('method must be CASH, MOBILE_MONEY or BANK');
 
+    // The reference is optional for mobile money and bank. Cash has none.
     let mobileRef = null;
-    if (method === 'MOBILE_MONEY') {
-      mobileRef = clean(body.mobileRef).toUpperCase();
-      if (mobileRef.length < 4 || mobileRef.length > 50) {
-        errors.push('A mobile money reference (4 to 50 characters) is required');
+    if (method === 'MOBILE_MONEY' || method === 'BANK') {
+      const ref = clean(body.mobileRef).toUpperCase();
+      if (ref) {
+        if (ref.length < 4 || ref.length > 50) {
+          errors.push('A reference, when given, must be 4 to 50 characters');
+        }
+        mobileRef = ref;
       }
     }
+    // The money sits where it was paid: cash on hand, the mobile money account or the bank.
+    const account = METHODS.includes(method) ? method : 'MOBILE_MONEY';
 
     const today = todayInZone(config.timezone);
     let dateString = today;
@@ -176,7 +183,7 @@ router.post('/', async (req, res, next) => {
       });
       if (clash) {
         return res.status(409).json({
-          error: `This mobile money reference was already recorded for ${clash.member.name} on ${clash.paymentDate
+          error: `This reference was already recorded for ${clash.member.name} on ${clash.paymentDate
             .toISOString()
             .slice(0, 10)}`,
         });
@@ -196,6 +203,7 @@ router.post('/', async (req, res, next) => {
             paymentDate: parseDateOnly(dateString),
             method,
             mobileRef,
+            account,
             forMonth: line.forMonth,
             notes: notes || null,
             recordedById: req.user.id,
@@ -210,6 +218,7 @@ router.post('/', async (req, res, next) => {
           forMonth: line.forMonth,
           method,
           mobileRef,
+          account,
           ...(several ? { paidWithMonths: lines.map((l) => l.forMonth) } : {}),
         });
         out.push(created);
@@ -237,7 +246,7 @@ router.get('/', async (req, res, next) => {
 
     if (clean(q.method)) {
       const method = clean(q.method).toUpperCase();
-      if (!METHODS.includes(method)) return res.status(400).json({ error: 'method must be CASH or MOBILE_MONEY' });
+      if (!METHODS.includes(method)) return res.status(400).json({ error: 'method must be CASH, MOBILE_MONEY or BANK' });
       where.method = method;
     }
 

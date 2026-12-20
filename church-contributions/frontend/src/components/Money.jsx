@@ -5,6 +5,8 @@ import AmountInput from './AmountInput.jsx';
 import BalanceChart from './BalanceChart.jsx';
 
 const money = (n) => (n < 0 ? `−${formatTZS(-n)}` : formatTZS(n));
+const ACCOUNT_NAMES = { MOBILE_MONEY: 'Mobile money', BANK: 'Bank', CASH: 'Cash on hand' };
+const PAID_FROM = { MOBILE_MONEY: 'mobile money', BANK: 'bank', CASH: 'cash' };
 
 function Figures({ pot }) {
   const lines = [];
@@ -36,6 +38,7 @@ function AddExpense({ potId, potName, onSaved, notify }) {
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [date, setDate] = useState(todayTZ());
+  const [account, setAccount] = useState('MOBILE_MONEY');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -46,7 +49,7 @@ function AddExpense({ potId, potName, onSaved, notify }) {
     if (note.trim().length < 2) return setError('Write what it was for, for example Food or Bus hire.');
     setBusy(true);
     try {
-      await api.addExpense({ potId, amount: Number(amount), note: note.trim(), expenseDate: date });
+      await api.addExpense({ potId, amount: Number(amount), note: note.trim(), expenseDate: date, account });
       notify(`Added ${formatTZS(Number(amount))} for ${note.trim()} to ${potName}`);
       setAmount('');
       setNote('');
@@ -68,6 +71,17 @@ function AddExpense({ potId, potName, onSaved, notify }) {
         <label htmlFor="exp-amount">Amount in shillings</label>
         <AmountInput id="exp-amount" value={amount} onChange={setAmount} />
       </div>
+      <fieldset className="field">
+        <legend>Paid from</legend>
+        <div className="segmented">
+          {['MOBILE_MONEY', 'BANK', 'CASH'].map((a) => (
+            <label key={a}>
+              <input type="radio" name="exp-account" value={a} checked={account === a} onChange={() => setAccount(a)} />
+              <span>{a === 'CASH' ? 'Cash' : ACCOUNT_NAMES[a]}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <div className="field">
         <label htmlFor="exp-date">Date spent</label>
         <input id="exp-date" type="date" max={todayTZ()} value={date} onChange={(e) => setDate(e.target.value)} />
@@ -315,6 +329,7 @@ function PotView({ potId, sources, isOwner, onBack, onChanged, notify }) {
                     <div className="row-name">{e.note}</div>
                     <div className="row-line">
                       {formatDay(e.expenseDate)}
+                      {e.account ? ` · from ${PAID_FROM[e.account]}` : ''}
                       {pot.kind === 'GENERAL' && e.pot.id !== 'general' ? ` · ${e.pot.name}` : ''}
                       {e.recordedBy ? ` · by ${e.recordedBy.name}` : ''}
                     </div>
@@ -401,11 +416,160 @@ function PotView({ potId, sources, isOwner, onBack, onChanged, notify }) {
   );
 }
 
+// Record cash on hand going into the mobile money account (or the bank). Treasurer and assistant.
+function DepositCash({ cash, onSaved, notify }) {
+  const [amount, setAmount] = useState(cash > 0 ? String(cash) : '');
+  const [to, setTo] = useState('MOBILE_MONEY');
+  const [date, setDate] = useState(todayTZ());
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function save(e) {
+    e.preventDefault();
+    setError('');
+    if (!amount || Number(amount) < 1) return setError('Enter the amount deposited.');
+    if (Number(amount) > cash) return setError(`Cash on hand is ${formatTZS(cash)}, so the deposit can be at most that.`);
+    setBusy(true);
+    try {
+      await api.addDeposit({ amount: Number(amount), toAccount: to, depositDate: date, note: note.trim() || undefined });
+      notify(`Deposited ${formatTZS(Number(amount))} into ${ACCOUNT_NAMES[to].toLowerCase()}`);
+      onSaved();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save} noValidate className="mt-3">
+      <div className="field">
+        <label htmlFor="dep-amount">Amount deposited</label>
+        <AmountInput id="dep-amount" value={amount} onChange={setAmount} />
+      </div>
+      <fieldset className="field">
+        <legend>Deposited into</legend>
+        <div className="segmented">
+          {['MOBILE_MONEY', 'BANK'].map((a) => (
+            <label key={a}>
+              <input type="radio" name="dep-to" value={a} checked={to === a} onChange={() => setTo(a)} />
+              <span>{ACCOUNT_NAMES[a]}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="field">
+        <label htmlFor="dep-date">Date deposited</label>
+        <input id="dep-date" type="date" max={todayTZ()} value={date} onChange={(e) => setDate(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="dep-note">Note (optional)</label>
+        <input id="dep-note" type="text" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reference or who deposited" />
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+        {busy ? 'Saving…' : 'Record deposit'}
+      </button>
+    </form>
+  );
+}
+
+// Where the money is held: mobile money, bank and cash still to deposit, with the cash deposits.
+function Accounts({ accounts, isOwner, onChanged, notify }) {
+  const [depositing, setDepositing] = useState(false);
+  const [deposits, setDeposits] = useState(null);
+  const [voiding, setVoiding] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.deposits().then((d) => !cancelled && setDeposits(d.deposits)).catch(() => !cancelled && setDeposits([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  const cash = accounts.CASH;
+  const after = () => {
+    setDepositing(false);
+    setVoiding(null);
+    setReloadKey((n) => n + 1);
+    onChanged();
+  };
+
+  return (
+    <div className="mt-3">
+      <dl className="tally-lines">
+        {['MOBILE_MONEY', 'BANK', 'CASH'].map((a) => (
+          <div key={a}>
+            <dt>{ACCOUNT_NAMES[a]}{a === 'CASH' && cash > 0 ? ', still to deposit' : ''}</dt>
+            <dd className={accounts[a] < 0 ? 'money-negative' : undefined}>{money(accounts[a])}</dd>
+          </div>
+        ))}
+      </dl>
+      {cash > 0 && !depositing && (
+        <button type="button" className="btn btn-primary btn-block mt-3" onClick={() => setDepositing(true)}>
+          Deposit cash
+        </button>
+      )}
+      {depositing && (
+        <>
+          <DepositCash cash={cash} onSaved={after} notify={notify} />
+          <button type="button" className="btn btn-quiet btn-block mt-2" onClick={() => setDepositing(false)}>Cancel</button>
+        </>
+      )}
+      {deposits && deposits.length > 0 && (
+        <>
+          <h3 className="mt-4 mb-1 text-sm font-semibold">Cash deposits</h3>
+          <ul className="rows">
+            {deposits.slice(0, 10).map((d) =>
+              voiding === d.id ? (
+                <li key={d.id} className="row">
+                  <VoidInline
+                    label="this deposit"
+                    onVoid={async (reason) => {
+                      await api.voidDeposit(d.id, reason);
+                      notify('Deposit voided. The money counts as cash on hand again.');
+                      after();
+                    }}
+                    onCancel={() => setVoiding(null)}
+                  />
+                </li>
+              ) : (
+                <li key={d.id} className={d.voidedAt ? 'row is-void' : 'row'}>
+                  <div className="row-body">
+                    <div className="row-name">Into {ACCOUNT_NAMES[d.toAccount].toLowerCase()}</div>
+                    <div className="row-line">
+                      {formatDay(d.depositDate)}
+                      {d.note ? ` · ${d.note}` : ''}
+                      {d.recordedBy ? ` · by ${d.recordedBy.name}` : ''}
+                    </div>
+                    {d.voidedAt && <div className="row-line">Voided: {d.voidReason}</div>}
+                  </div>
+                  <div className="row-actions">
+                    <span className="pot-amount">{formatTZS(d.amount)}</span>
+                    {isOwner && !d.voidedAt && (
+                      <button type="button" className="btn btn-link" onClick={() => setVoiding(d.id)} aria-label="Void this deposit">
+                        Void
+                      </button>
+                    )}
+                  </div>
+                </li>
+              )
+            )}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
 // The Balance page: the account balance, its split by pot, and each pot's expenses.
 export default function Money({ role, notify, refreshKey = 0 }) {
   const isOwner = role === 'OWNER';
   const [state, setState] = useState({ status: 'loading', data: null, error: '' });
   const [potId, setPotId] = useState(null);
+  const [showAccounts, setShowAccounts] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const changed = useCallback(() => setReloadKey((n) => n + 1), []);
 
@@ -430,7 +594,7 @@ export default function Money({ role, notify, refreshKey = 0 }) {
     );
   }
 
-  const { total, general, pots } = state.data;
+  const { total, general, pots, accounts } = state.data;
 
   if (potId) {
     return (
@@ -450,7 +614,19 @@ export default function Money({ role, notify, refreshKey = 0 }) {
     <>
       <section className="sheet" aria-labelledby="money-title">
         <h2 id="money-title">Account balance</h2>
-        <div className={total < 0 ? 'balance-total is-negative' : 'balance-total'}>{money(total)}</div>
+        <button
+          type="button"
+          className={total < 0 ? 'balance-total is-negative balance-tap' : 'balance-total balance-tap'}
+          onClick={() => setShowAccounts((v) => !v)}
+          aria-expanded={showAccounts}
+        >
+          {money(total)}
+          <span className="balance-tap-hint">{showAccounts ? 'Hide where it is held' : 'Tap to see where it is held'}</span>
+        </button>
+        {accounts && accounts.CASH > 0 && !showAccounts && (
+          <p className="hint">{formatTZS(accounts.CASH)} cash on hand is still to deposit.</p>
+        )}
+        {showAccounts && accounts && <Accounts accounts={accounts} isOwner={isOwner} onChanged={changed} notify={notify} />}
         <BalanceChart general={general} pots={pots} />
         {pots.length === 0 && (
           <p className="hint">

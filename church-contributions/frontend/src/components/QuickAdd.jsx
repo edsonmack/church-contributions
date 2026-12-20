@@ -179,8 +179,9 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
     } else if (!value) {
       return setError('Enter the amount.');
     }
-    if (method === 'MOBILE_MONEY' && mobileRef.trim().length < 4) {
-      return setError('Enter the mobile money reference from the confirmation message.');
+    const ref = mobileRef.trim();
+    if (method !== 'CASH' && ref && ref.length < 4) {
+      return setError('The reference is too short. Leave it empty or enter all of it.');
     }
 
     setSaving(true);
@@ -193,7 +194,7 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
       };
       if (multi) body.months = chosen.map((m) => ({ month: m, amount: Number(amountFor(m)) }));
       else body.amount = value;
-      if (method === 'MOBILE_MONEY') body.mobileRef = mobileRef.trim();
+      if (method !== 'CASH' && ref) body.mobileRef = ref;
       if (notes.trim()) body.notes = notes.trim();
 
       if (multi) {
@@ -399,12 +400,23 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
               />
               <span>Mobile money</span>
             </label>
+            <label>
+              <input
+                type="radio"
+                name="method"
+                value="BANK"
+                checked={method === 'BANK'}
+                onChange={() => setMethod('BANK')}
+              />
+              <span>Bank</span>
+            </label>
           </div>
+          {method === 'CASH' && <p className="hint">Counts as cash on hand until you record a deposit on the Balance tab.</p>}
         </fieldset>
 
-        {method === 'MOBILE_MONEY' && (
+        {method !== 'CASH' && (
           <div className="field">
-            <label htmlFor="mobile-ref">Reference from the message</label>
+            <label htmlFor="mobile-ref">Reference (optional)</label>
             <input
               id="mobile-ref"
               type="text"
@@ -412,7 +424,7 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
               autoCapitalize="characters"
               value={mobileRef}
               onChange={(e) => setMobileRef(e.target.value)}
-              placeholder="For example: QK81X2LMNA"
+              placeholder={method === 'BANK' ? 'Slip or transfer number' : 'For example: QK81X2LMNA'}
             />
           </div>
         )}

@@ -151,7 +151,7 @@ async function summarise(orgId, range, yearParam, basis) {
   let totalCollected = 0;
   let paymentCount = 0;
   const voided = { count: 0, total: 0 };
-  const byMethod = { CASH: { total: 0, count: 0 }, MOBILE_MONEY: { total: 0, count: 0 } };
+  const byMethod = { CASH: { total: 0, count: 0 }, MOBILE_MONEY: { total: 0, count: 0 }, BANK: { total: 0, count: 0 } };
   const byType = new Map();
   const byMonth = new Map();
   const grid = new Map(); // contribution -> its total in each month (whole-year reports only)
@@ -405,7 +405,7 @@ router.get('/grid', requirePage('whoPaid'), async (req, res, next) => {
 
 const INK = 'FF1F3A93';
 const TZS_FORMAT = '#,##0';
-const METHOD_LABEL = { CASH: 'Cash', MOBILE_MONEY: 'Mobile money' };
+const METHOD_LABEL = { CASH: 'Cash', MOBILE_MONEY: 'Mobile money', BANK: 'Bank' };
 const STATUS_LABEL = { PAID: 'Paid', PARTIAL: 'Part paid', UNPAID: 'Not paid' };
 
 function monthName(month) {
