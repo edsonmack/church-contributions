@@ -1,16 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
-import { formatTZS, monthLabel } from '../format.js';
+import { formatTZS, monthLabel, todayTZ } from '../format.js';
 import AmountInput from './AmountInput.jsx';
 import MonthField from './MonthField.jsx';
 
 function AddType({ onDone, notify }) {
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
-  const [startMonth, setStartMonth] = useState('');
+  // A one-off contribution counts in the month it is for: this month unless another is picked.
+  // A name starting with ADA (repeats every month) is left not tied to a month.
+  const [startMonth, setStartMonth] = useState(todayTZ().slice(0, 7));
+  const [monthTouched, setMonthTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const nameRef = useRef(null);
+
+  useEffect(() => {
+    if (monthTouched) return;
+    setStartMonth(/^ADA\b/i.test(name.trim()) ? '' : todayTZ().slice(0, 7));
+  }, [name, monthTouched]);
 
   useEffect(() => {
     setError('');
@@ -29,7 +37,8 @@ function AddType({ onDone, notify }) {
       notify(`Added ${contributionType.name}`);
       setName('');
       setAmount('');
-      setStartMonth('');
+      setMonthTouched(false);
+      setStartMonth(todayTZ().slice(0, 7));
       onDone();
       if (nameRef.current) nameRef.current.focus();
     } catch (err) {
@@ -59,11 +68,19 @@ function AddType({ onDone, notify }) {
         <p className="hint">Leave this empty when the amount changes each time, such as a free will offering.</p>
       </div>
       <div className="field">
-        <label htmlFor="type-month">Month this contribution is for (optional)</label>
-        <MonthField id="type-month" value={startMonth} onChange={setStartMonth} />
+        <label htmlFor="type-month">Month it counts in</label>
+        <MonthField
+          id="type-month"
+          value={startMonth}
+          onChange={(v) => {
+            setMonthTouched(true);
+            setStartMonth(v);
+          }}
+        />
         <p className="hint">
-          Choose a month when the contribution belongs to one month, such as ADA for August. Payments count for that
-          month even if they arrive later. Leave it as Not tied to a month for a contribution that repeats every month.
+          All its payments count in this month, even if they arrive later. It starts as this month; pick another if
+          the collection belongs to a different month. Choose Not tied to a month for a contribution that repeats every
+          month, such as ADA.
         </p>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
@@ -243,7 +260,7 @@ function TypeRow({ type, canEdit, targets, onChanged, notify }) {
             <AmountInput id={`tamount-${type.id}`} value={amount} onChange={setAmount} />
           </div>
           <div className="field">
-            <label htmlFor={`tmonth-${type.id}`}>Month this contribution is for (optional)</label>
+            <label htmlFor={`tmonth-${type.id}`}>Month it counts in</label>
             <MonthField id={`tmonth-${type.id}`} value={startMonth} onChange={setStartMonth} />
           </div>
           <div className="field">

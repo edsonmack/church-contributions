@@ -236,7 +236,7 @@ router.post('/', async (req, res, next) => {
 });
 
 // List payments, newest entry first. Voided payments are hidden unless ?includeVoided=true.
-// Optional filters: memberId, contributionTypeId, method, from, to (YYYY-MM-DD), limit, page.
+// Optional filters: memberId, contributionTypeId, method, from, to (YYYY-MM-DD), countsIn (YYYY-MM), limit, page.
 router.get('/', async (req, res, next) => {
   try {
     const q = req.query;
@@ -264,6 +264,20 @@ router.get('/', async (req, res, next) => {
       range.lte = to;
     }
     if (range.gte || range.lte) where.paymentDate = range;
+
+    // countsIn=YYYY-MM: the payments that count in that month. A contribution with a month (a one-off such
+    // as a retreat) counts in its month whenever the money arrived; the rest count by the date received.
+    if (clean(q.countsIn)) {
+      const m = clean(q.countsIn);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) return res.status(400).json({ error: 'countsIn must be a month written YYYY-MM' });
+      const [y, mo] = m.split('-').map(Number);
+      const monthRange = { gte: new Date(Date.UTC(y, mo - 1, 1)), lte: new Date(Date.UTC(y, mo, 0)) };
+      delete where.paymentDate;
+      where.OR = [
+        { contributionType: { startMonth: m } },
+        { contributionType: { startMonth: null }, paymentDate: monthRange },
+      ];
+    }
 
     const limit = Math.min(Math.max(parseInt(q.limit, 10) || 50, 1), 200);
     const page = Math.max(parseInt(q.page, 10) || 1, 1);

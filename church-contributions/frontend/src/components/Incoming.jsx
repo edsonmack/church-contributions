@@ -3,9 +3,9 @@ import { api } from '../api.js';
 import { niceName } from '../names.js';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { formatDay, formatNumber, formatTZS, lastDayOfMonth, monthLabel, shiftMonth, todayTZ } from '../format.js';
+import { formatDay, formatNumber, formatTZS, monthLabel, shiftMonth, todayTZ } from '../format.js';
 
-// Money that came in during one month: the total, a line per contribution type and the latest payments.
+// Money that counts in one month (one-off contributions in their own month, the rest by date received): the total, a line per contribution type and the latest payments.
 // Shown at the top of the Dashboard. The pot balances live on the Balance tab.
 export default function Incoming({ refreshKey = 0 }) {
   const thisMonth = todayTZ().slice(0, 7);
@@ -16,12 +16,11 @@ export default function Incoming({ refreshKey = 0 }) {
   useEffect(() => {
     let cancelled = false;
     setState((s) => ({ ...s, status: 'loading', error: '' }));
-    const from = `${month}-01`;
-    const to = lastDayOfMonth(month);
     (async () => {
       const all = [];
       for (let page = 1; page <= 25; page += 1) {
-        const { payments, total } = await api.paymentsBetween(from, to, page);
+        // A one-off contribution counts in its own month (set on Contribution types), the rest by date received.
+        const { payments, total } = await api.paymentsCountingIn(month, page);
         all.push(...payments);
         if (all.length >= total || payments.length === 0) break;
       }
