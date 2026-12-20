@@ -124,6 +124,7 @@ export const api = {
     download(`/reports/export?${period.year ? `year=${period.year}` : `month=${period.month}`}&basis=${basis}`),
   paymentsBetween: (from, to, page = 1) =>
     request('GET', `/payments?from=${from}&to=${to}&limit=200&page=${page}`),
+  paymentsCountingIn: (month, page = 1) => request('GET', `/payments?countsIn=${month}&limit=200&page=${page}`),
   recentPayments: (limit = 10) => request('GET', `/payments?limit=${limit}&includeVoided=true`),
   createPayment: (body) => request('POST', '/payments', body),
   // One person's payments (not voided) for one contribution, newest entry first.
