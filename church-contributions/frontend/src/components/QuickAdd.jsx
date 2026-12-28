@@ -6,6 +6,9 @@ import { isAda } from '../ada.js';
 import AmountInput from './AmountInput.jsx';
 import MemberPicker from './MemberPicker.jsx';
 
+const DEFAULT_MONTHS_BACK = 5;
+const MAX_MONTHS_BACK = 23;
+
 const defaultAmountFor = (types, id) => {
   const type = types.find((t) => t.id === id);
   return type && type.defaultAmount ? String(type.defaultAmount) : '';
@@ -34,6 +37,8 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
   const [monthAmounts, setMonthAmounts] = useState({});
   // ADA-style contributions: the months this member already has an entry for, with the amount.
   const [paidMonths, setPaidMonths] = useState(new Map());
+  // How many months before this one the month list starts. "Earlier months" adds six more.
+  const [monthsBack, setMonthsBack] = useState(DEFAULT_MONTHS_BACK);
 
   const today = todayTZ();
   const effectiveDate = date || today;
@@ -47,8 +52,8 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
   // Paid once a month, one entry per member per month (ADA).
   const oncePerMonth = Boolean(selectedType) && isAda(selectedType);
   const multi = several && canPickMonths;
-  // The months offered: two before this one, and nine after it.
-  const monthChoices = Array.from({ length: 12 }, (_, i) => shiftMonth(month, i - 2));
+  // The months offered: five before this one (more with "Earlier months"), this one, and nine after it.
+  const monthChoices = Array.from({ length: monthsBack + 10 }, (_, i) => shiftMonth(month, i - monthsBack));
   const amountFor = (m) => (monthAmounts[m] !== undefined ? monthAmounts[m] : defaultAmountFor(types, typeId));
   const chosen = [...ticked].sort();
   const total = chosen.reduce((sum, m) => sum + (Number(amountFor(m)) || 0), 0);
@@ -312,6 +317,15 @@ export default function QuickAdd({ refreshKey, onSaved, notify, prefill, onPrefi
         {multi && (
           <fieldset className="field">
             <legend>Tick the months this money is for</legend>
+            {monthsBack < MAX_MONTHS_BACK && (
+              <button
+                type="button"
+                className="btn btn-link months-earlier"
+                onClick={() => setMonthsBack((n) => Math.min(MAX_MONTHS_BACK, n + 6))}
+              >
+                Show earlier months
+              </button>
+            )}
             <div className="segmented months">
               {monthChoices.map((m) => {
                 const done = paidMonths.has(m);
