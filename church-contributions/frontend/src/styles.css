@@ -1024,6 +1024,11 @@ a.btn-link {
 }
 
 /* Paying for several months at once */
+.months-earlier {
+  margin: 0 0 8px;
+  padding-left: 0;
+}
+
 .segmented.months {
   grid-template-columns: repeat(3, 1fr);
 }
