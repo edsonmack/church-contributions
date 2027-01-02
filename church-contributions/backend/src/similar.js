@@ -58,7 +58,17 @@ function findSimilarMembers(name, members, limit = 5) {
   const found = [];
   members.forEach((m) => {
     const how = compareNames(name, m.name);
-    if (how) found.push({ id: m.id, name: m.name, phone: m.phone || null, active: m.active, match: how });
+    if (how) {
+      found.push({
+        id: m.id,
+        memberNumber: m.memberNumber ?? null,
+        name: m.name,
+        phone: m.phone || null,
+        active: m.active,
+        isYouth: m.isYouth ?? true,
+        match: how,
+      });
+    }
   });
   found.sort((x, y) => (x.match === y.match ? x.name.localeCompare(y.name) : x.match === 'same' ? -1 : 1));
   return found.slice(0, limit);

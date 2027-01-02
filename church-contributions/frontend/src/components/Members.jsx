@@ -14,9 +14,64 @@ function parseList(text) {
     });
 }
 
-function AddMember({ onDone, notify }) {
+// Lower case, no accents or punctuation, single spaces: "  Anna   LAUWO " becomes "anna lauwo".
+function simplify(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Members whose name has a word starting with each word typed, in any order: "jo mu" finds John Mushi.
+function startsWithMatches(typed, members) {
+  const words = simplify(typed).split(' ').filter(Boolean);
+  if (!words.length || simplify(typed).length < 2) return [];
+  return members.filter((m) => {
+    const own = simplify(m.name).split(' ');
+    return words.every((w) => own.some((o) => o.startsWith(w)));
+  });
+}
+
+// Youth group or not, as two big buttons. Used when adding and when editing a member.
+function YouthChoice({ id, value, onChange }) {
+  return (
+    <fieldset className="field">
+      <legend>Youth group</legend>
+      <div className="segmented">
+        <label>
+          <input type="radio" name={id} checked={value} onChange={() => onChange(true)} />
+          <span>Youth</span>
+        </label>
+        <label>
+          <input type="radio" name={id} checked={!value} onChange={() => onChange(false)} />
+          <span>Not youth</span>
+        </label>
+      </div>
+    </fieldset>
+  );
+}
+
+function MatchLine({ m }) {
+  return (
+    <>
+      {m.memberNumber ? <span className="member-no">{m.memberNumber}</span> : null}
+      <span className="dupe-name">{m.name}</span>
+      {m.phone ? `, ${m.phone}` : ', no phone number'}
+      {m.isYouth === false && <span className="chip chip-partial">Not youth</span>}
+      {!m.active && <span className="chip chip-unpaid">Deactivated</span>}
+    </>
+  );
+}
+
+const MAX_SHOWN = 6;
+
+function AddMember({ members, onDone, notify }) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [isYouth, setIsYouth] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // Members whose name looks like the one typed, and which typed name they were found for.
@@ -55,13 +110,21 @@ function AddMember({ onDone, notify }) {
   // The warning only counts while it still matches what is in the box.
   const warned = similar.matches.length > 0 && similar.name === name.trim();
 
+  // Shown at once while typing: everyone whose name starts the same way, so you can see they are already here.
+  const typedMatches = useMemo(() => {
+    const flagged = new Set(warned ? similar.matches.map((m) => m.id) : []);
+    return startsWithMatches(name, members)
+      .filter((m) => !flagged.has(m.id))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [name, members, warned, similar.matches]);
+
   async function submit(e) {
     e.preventDefault();
     setError('');
     if (!name.trim()) return setError("Enter the member's name.");
     setBusy(true);
     try {
-      const body = { name: name.trim() };
+      const body = { name: name.trim(), isYouth };
       if (phone.trim()) body.phone = phone.trim();
       // Seeing the warning and tapping "Add anyway" is the person saying this is someone new.
       if (warned) body.allowDuplicate = true;
@@ -69,6 +132,7 @@ function AddMember({ onDone, notify }) {
       notify(`Added ${member.name}`);
       setName('');
       setPhone('');
+      setIsYouth(true);
       setSimilar({ name: '', matches: [] });
       onDone();
       if (nameRef.current) nameRef.current.focus();
@@ -109,6 +173,7 @@ function AddMember({ onDone, notify }) {
           placeholder="0712 345 678"
         />
       </div>
+      <YouthChoice id="new-youth" value={isYouth} onChange={setIsYouth} />
       {warned && (
         <div className="dupe" role="status">
           <p className="dupe-title">
@@ -117,13 +182,28 @@ function AddMember({ onDone, notify }) {
           <ul>
             {similar.matches.map((m) => (
               <li key={m.id}>
-                <span className="dupe-name">{m.name}</span>
-                {m.phone ? `, ${m.phone}` : ', no phone number'}
-                {!m.active && <span className="chip chip-unpaid">Deactivated</span>}
+                <MatchLine m={m} />
               </li>
             ))}
           </ul>
           <p className="hint">If this is a different person, tap Add anyway. Otherwise clear the name.</p>
+        </div>
+      )}
+      {typedMatches.length > 0 && (
+        <div className="typed-matches" role="status" aria-live="polite">
+          <p className="typed-title">
+            {warned ? 'Other members whose name starts like this:' : 'Already in your list with a name like this:'}
+          </p>
+          <ul>
+            {typedMatches.slice(0, MAX_SHOWN).map((m) => (
+              <li key={m.id}>
+                <MatchLine m={m} />
+              </li>
+            ))}
+          </ul>
+          {typedMatches.length > MAX_SHOWN && (
+            <p className="hint">and {typedMatches.length - MAX_SHOWN} more. Keep typing to narrow it down.</p>
+          )}
         </div>
       )}
       {error && <p className="error" role="alert">{error}</p>}
@@ -202,6 +282,7 @@ function MemberRow({ member, onChanged, notify }) {
   const [phone, setPhone] = useState(member.phone || '');
   const [number, setNumber] = useState(member.memberNumber ? String(member.memberNumber) : '');
   const [rank, setRank] = useState(member.leaderRank ? String(member.leaderRank) : '');
+  const [isYouth, setIsYouth] = useState(member.isYouth !== false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -210,6 +291,7 @@ function MemberRow({ member, onChanged, notify }) {
     setPhone(member.phone || '');
     setNumber(member.memberNumber ? String(member.memberNumber) : '');
     setRank(member.leaderRank ? String(member.leaderRank) : '');
+    setIsYouth(member.isYouth !== false);
     setError('');
     setEditing(true);
   }
@@ -224,6 +306,7 @@ function MemberRow({ member, onChanged, notify }) {
       const body = { name: name.trim(), phone: phone.trim() };
       if (Number(number) !== member.memberNumber) body.memberNumber = Number(number);
       if ((rank ? Number(rank) : null) !== (member.leaderRank || null)) body.leaderRank = rank ? Number(rank) : null;
+      if (isYouth !== (member.isYouth !== false)) body.isYouth = isYouth;
       await api.updateMember(member.id, body);
       notify(`Saved changes to ${name.trim()}`);
       setEditing(false);
@@ -288,6 +371,7 @@ function MemberRow({ member, onChanged, notify }) {
             </select>
             <p className="hint">Leaders come first in the ADA message, in this order.</p>
           </div>
+          <YouthChoice id={`youth-${member.id}`} value={isYouth} onChange={setIsYouth} />
           {error && <p className="error" role="alert">{error}</p>}
           <div className="row-edit-actions">
             <button type="button" className="btn btn-quiet" onClick={() => setEditing(false)} disabled={busy}>
@@ -309,6 +393,7 @@ function MemberRow({ member, onChanged, notify }) {
           {member.memberNumber ? <span className="member-no">{member.memberNumber}</span> : null}
           {member.name}
           {!member.active && <span className="chip chip-unpaid">Deactivated</span>}
+          {member.isYouth === false && <span className="chip chip-partial">Not youth</span>}
           {member.leaderRank ? <span className="chip chip-paid">{LEADER_POSITIONS[member.leaderRank - 1]}</span> : null}
         </div>
         <div className="row-line">{member.phone || 'No phone number'}</div>
@@ -345,21 +430,24 @@ export default function Members({ notify }) {
 
   const activeCount = state.members.filter((m) => m.active).length;
   const offCount = state.members.length - activeCount;
+  const notYouthCount = state.members.filter((m) => m.active && m.isYouth === false).length;
+  const [group, setGroup] = useState('all');
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return state.members.filter(
       (m) =>
         (showOff || m.active) &&
+        (group === 'all' || (group === 'youth' ? m.isYouth !== false : m.isYouth === false)) &&
         (!q || m.name.toLowerCase().includes(q) || (m.phone || '').includes(q) || String(m.memberNumber || '') === q)
     );
-  }, [state.members, search, showOff]);
+  }, [state.members, search, showOff, group]);
 
   return (
     <>
       <section className="sheet" aria-labelledby="add-member-title">
         <h2 id="add-member-title">Add member</h2>
-        <AddMember onDone={load} notify={notify} />
+        <AddMember members={state.members} onDone={load} notify={notify} />
         <hr className="divider" />
         <AddMany onDone={load} notify={notify} />
       </section>
@@ -378,7 +466,8 @@ export default function Members({ notify }) {
         {state.status === 'ready' && (
           <>
             <p className="muted">
-              {activeCount} active{offCount > 0 ? `, ${offCount} deactivated` : ''}
+              {activeCount} active: {activeCount - notYouthCount} youth, {notYouthCount} not youth
+              {offCount > 0 ? `. ${offCount} deactivated` : ''}
             </p>
 
             <div className="toolbar">
@@ -389,6 +478,11 @@ export default function Members({ notify }) {
                 placeholder="Search by name, phone or number"
                 aria-label="Search members"
               />
+              <select value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Show youth or not youth">
+                <option value="all">Youth and not youth</option>
+                <option value="youth">Youth only</option>
+                <option value="not">Not youth only</option>
+              </select>
               {offCount > 0 && (
                 <label className="check">
                   <input type="checkbox" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} />
