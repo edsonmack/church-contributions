@@ -22,6 +22,7 @@ import Money from './Money.jsx';
 import Incoming from './Incoming.jsx';
 import Admin from './Admin.jsx';
 import Account from './Account.jsx';
+import CreditSales from './CreditSales.jsx';
 
 const ROLE_LABELS = { OWNER: 'Treasurer', ASSISTANT: 'Assistant', MEMBER: 'Member' };
 
@@ -32,6 +33,7 @@ const PAGES = [
   { id: 'dashboard', label: 'Dashboard', place: 'tab' },
   { id: 'money', label: 'Balance', feature: 'money', place: 'tab' },
   { id: 'reports', label: 'Reports', feature: 'reports', place: 'tab' },
+  { id: 'credit', label: 'Sold on credit', place: 'menu' },
   { id: 'members', label: 'Members', place: 'menu' },
   { id: 'types', label: 'Contribution types', place: 'menu' },
   { id: 'team', label: 'Team', ownerOnly: true, place: 'menu' },
@@ -229,6 +231,7 @@ export default function Shell({ user, organisation, onSignOut }) {
             showExpenses={!off.includes('money')}
           />
         )}
+        {page === 'credit' && <CreditSales role={user.role} notify={notify} onSaved={refresh} />}
         {page === 'members' && <Members notify={notify} />}
         {page === 'team' && user.role === 'OWNER' && <Team me={user} notify={notify} />}
         {page === 'types' && <ContributionTypes role={user.role} notify={notify} />}

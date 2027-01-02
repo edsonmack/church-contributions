@@ -70,6 +70,7 @@ model Organisation {
   fundMoves         FundMove[]
   deposits          Deposit[]
   incomes           Income[]
+  creditSales       CreditSale[]
 }
 
 model User {
@@ -96,6 +97,8 @@ model User {
   depositsVoided   Deposit[]  @relation("DepositVoidedBy")
   incomesRecorded  Income[]   @relation("IncomeRecordedBy")
   incomesVoided    Income[]   @relation("IncomeVoidedBy")
+  creditSalesRecorded CreditSale[] @relation("CreditSaleRecordedBy")
+  creditSalesVoided   CreditSale[] @relation("CreditSaleVoidedBy")
 
   @@index([organisationId])
 }
@@ -112,6 +115,7 @@ model Member {
 
   organisation Organisation @relation(fields: [organisationId], references: [id])
   payments     Payment[]
+  creditSales  CreditSale[]
 
   @@unique([organisationId, memberNumber])
   @@index([organisationId])
@@ -135,6 +139,7 @@ model ContributionType {
   movesOut     FundMove[] @relation("MoveFrom")
   movesIn      FundMove[] @relation("MoveTo")
   incomes      Income[]
+  creditSales  CreditSale[]
 
   @@unique([organisationId, name])
 }
@@ -163,12 +168,15 @@ model Payment {
   methodChangedAt   DateTime?
   methodChangedById String?
 
+  creditSaleId      String?   // set when this payment pays off something sold on credit
+
   organisation     Organisation     @relation(fields: [organisationId], references: [id])
   member           Member           @relation(fields: [memberId], references: [id])
   contributionType ContributionType @relation(fields: [contributionTypeId], references: [id])
   recordedBy       User             @relation("RecordedBy", fields: [recordedById], references: [id])
   voidedBy         User?            @relation("VoidedBy", fields: [voidedById], references: [id])
   methodChangedBy  User?            @relation("MethodChangedBy", fields: [methodChangedById], references: [id])
+  creditSale       CreditSale?      @relation(fields: [creditSaleId], references: [id], onDelete: Restrict)
 
   @@index([organisationId, paymentDate])
   @@index([organisationId, memberId])
@@ -293,4 +301,34 @@ model Income {
 
   @@index([organisationId, incomeDate])
   @@index([organisationId, potId])
+}
+
+// Something handed over on credit, for example T-shirts: who took it, how many, and what they owe.
+// What they still owe = amount minus the payments (not voided) linked to it. Those payments are
+// ordinary payments of the same contribution, so the money counts in the pot when it comes in.
+model CreditSale {
+  id                 String   @id @default(uuid())
+  organisationId     String
+  memberId           String
+  contributionTypeId String
+  quantity           Int      @default(1)
+  amount             Int      // whole TZS owed in total for this sale
+  saleDate           DateTime @db.Date
+  note               String?
+  recordedById       String
+  createdAt          DateTime @default(now())
+
+  voidedAt   DateTime?
+  voidReason String?
+  voidedById String?
+
+  organisation     Organisation     @relation(fields: [organisationId], references: [id])
+  member           Member           @relation(fields: [memberId], references: [id])
+  contributionType ContributionType @relation(fields: [contributionTypeId], references: [id])
+  recordedBy       User             @relation("CreditSaleRecordedBy", fields: [recordedById], references: [id])
+  voidedBy         User?            @relation("CreditSaleVoidedBy", fields: [voidedById], references: [id])
+  payments         Payment[]
+
+  @@index([organisationId, contributionTypeId])
+  @@index([organisationId, memberId])
 }
