@@ -108,6 +108,7 @@ model Member {
   organisationId String
   memberNumber   Int?     // the member's number in their group; unique within the group
   leaderRank     Int?     // leader position 1-6 (chairperson, assistant, secretary, assistant, treasurer, assistant)
+  isYouth        Boolean  @default(true) // a member of the youth group, or someone outside it (e.g. a T-shirt buyer)
   name           String
   phone          String?
   active         Boolean  @default(true)

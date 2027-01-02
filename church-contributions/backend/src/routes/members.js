@@ -10,7 +10,7 @@ const router = express.Router();
 // Both the treasurer and the assistant can manage members.
 router.use(requireAuth, requireRole('OWNER', 'ASSISTANT'));
 
-const FIELDS = { id: true, memberNumber: true, leaderRank: true, name: true, phone: true, active: true, createdAt: true };
+const FIELDS = { id: true, memberNumber: true, leaderRank: true, isYouth: true, name: true, phone: true, active: true, createdAt: true };
 const MAX_NUMBER = 999999;
 
 // The next free member number in this group: one more than the highest so far.
@@ -45,6 +45,11 @@ function validateMember(input, { partial = false } = {}) {
       if (!phone) errors.push('Phone number is not valid');
       else data.phone = phone;
     }
+  }
+
+  if (input.isYouth !== undefined) {
+    if (typeof input.isYouth !== 'boolean') errors.push('Youth must be true or false');
+    else data.isYouth = input.isYouth;
   }
 
   return { errors, data };
@@ -83,7 +88,7 @@ router.get('/similar', async (req, res, next) => {
     if (name.length < 2) return res.json({ matches: [] });
     const all = await prisma.member.findMany({
       where: { organisationId: req.user.organisationId },
-      select: { id: true, name: true, phone: true, active: true },
+      select: { id: true, memberNumber: true, name: true, phone: true, active: true, isYouth: true },
     });
     res.json({ matches: findSimilarMembers(name, all) });
   } catch (err) {
@@ -115,7 +120,7 @@ router.post('/', async (req, res, next) => {
     if (req.body.allowDuplicate !== true) {
       const all = await prisma.member.findMany({
         where: { organisationId: req.user.organisationId },
-        select: { id: true, name: true, phone: true, active: true },
+        select: { id: true, memberNumber: true, name: true, phone: true, active: true, isYouth: true },
       });
       const matches = findSimilarMembers(data.name, all);
       if (matches.length) {
@@ -139,13 +144,20 @@ router.post('/', async (req, res, next) => {
     const member = await prisma.$transaction(async (tx) => {
       const memberNumber = chosenNumber || (await nextNumber(tx, req.user.organisationId));
       const created = await tx.member.create({
-        data: { organisationId: req.user.organisationId, memberNumber, name: data.name, phone: data.phone ?? null },
+        data: {
+          organisationId: req.user.organisationId,
+          memberNumber,
+          name: data.name,
+          phone: data.phone ?? null,
+          isYouth: data.isYouth ?? true,
+        },
         select: FIELDS,
       });
       await logAudit(tx, req, 'MEMBER_CREATED', 'Member', created.id, {
         memberNumber: created.memberNumber,
         name: created.name,
         phone: created.phone,
+        isYouth: created.isYouth,
         ...(req.body.allowDuplicate === true ? { addedDespiteSimilarName: true } : {}),
       });
       return created;
@@ -182,7 +194,7 @@ router.post('/bulk', async (req, res, next) => {
         }
         phonesInList.add(data.phone);
       }
-      valid.push({ rowNumber: i + 1, name: data.name, phone: data.phone ?? null });
+      valid.push({ rowNumber: i + 1, name: data.name, phone: data.phone ?? null, isYouth: data.isYouth ?? true });
     });
 
     if (phonesInList.size) {
@@ -213,6 +225,7 @@ router.post('/bulk', async (req, res, next) => {
           memberNumber: first + i,
           name: v.name,
           phone: v.phone,
+          isYouth: v.isYouth,
         })),
       });
       await logAudit(tx, req, 'MEMBERS_IMPORTED', 'Member', 'bulk', { count: valid.length });
@@ -224,7 +237,7 @@ router.post('/bulk', async (req, res, next) => {
   }
 });
 
-// Change a member's name or phone, or deactivate / reactivate them. Nothing is deleted.
+// Change a member's name, phone or youth group, or deactivate / reactivate them. Nothing is deleted.
 router.patch('/:id', async (req, res, next) => {
   try {
     const body = req.body || {};
@@ -305,7 +318,7 @@ router.patch('/:id', async (req, res, next) => {
 });
 
 function pickFields(m) {
-  return { id: m.id, memberNumber: m.memberNumber, leaderRank: m.leaderRank, name: m.name, phone: m.phone, active: m.active, createdAt: m.createdAt };
+  return { id: m.id, memberNumber: m.memberNumber, leaderRank: m.leaderRank, isYouth: m.isYouth, name: m.name, phone: m.phone, active: m.active, createdAt: m.createdAt };
 }
 
 module.exports = router;

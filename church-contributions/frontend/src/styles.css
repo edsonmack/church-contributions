@@ -1897,3 +1897,35 @@ textarea {
   color: var(--muted);
   margin-top: 0.15rem;
 }
+
+/* Members already in the list whose name starts like the one being typed */
+.typed-matches {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  background: var(--field);
+  border: 1.5px solid var(--field-border);
+  border-radius: 8px;
+}
+
+.typed-title {
+  margin: 0 0 6px;
+  font-weight: 700;
+}
+
+.typed-matches ul {
+  margin: 0 0 4px;
+  padding-left: 0;
+  list-style: none;
+}
+
+.typed-matches li {
+  margin: 4px 0;
+}
+
+.typed-matches .chip {
+  margin-left: 8px;
+}
+
+.typed-matches .hint {
+  margin: 4px 0 0;
+}
