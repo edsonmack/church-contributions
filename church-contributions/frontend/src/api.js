@@ -176,4 +176,10 @@ export const api = {
   voidIncome: (id, reason) => request('POST', `/money/incomes/${encodeURIComponent(id)}/void`, { reason }),
   addDeposit: (body) => request('POST', '/money/deposits', body),
   voidDeposit: (id, reason) => request('POST', `/money/deposits/${encodeURIComponent(id)}/void`, { reason }),
+
+  // Sold on credit: who took something and what they still owe.
+  creditSales: (contributionTypeId) => request('GET', `/credit-sales?contributionTypeId=${encodeURIComponent(contributionTypeId)}`),
+  addCreditSale: (body) => request('POST', '/credit-sales', body),
+  payCreditSale: (id, body) => request('POST', `/credit-sales/${encodeURIComponent(id)}/payments`, body),
+  voidCreditSale: (id, reason) => request('POST', `/credit-sales/${encodeURIComponent(id)}/void`, { reason }),
 };
